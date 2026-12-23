@@ -42,26 +42,25 @@ const { page, evalJson, close } = await launchHeadlessChrome();
 await page.send("Page.enable");
 await page.send("Runtime.enable");
 await page.send("Network.enable");
+await page.send("Log.enable");
+await page.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `window.__cspViolations = []; document.addEventListener("securitypolicyviolation", (e) => { window.__cspViolations.push({ directive: e.violatedDirective, uri: e.blockedURI }); });`,
+});
 
 let consoleErrors = [];
+let logErrors = [];
 let extReqs = [];
 let fetchReqs = [];
 page.on("Runtime.consoleAPICalled", (p) => { if (p.type === "error") consoleErrors.push(p); });
 page.on("Runtime.exceptionThrown", (p) => consoleErrors.push(p));
+page.on("Log.entryAdded", (p) => { if (p.entry?.level === "error") logErrors.push(p.entry); });
 page.on("Network.requestWillBeSent", (p) => {
   const u = p.request.url;
   if (!u.startsWith(baseUrl) && !u.startsWith("data:") && u !== "about:blank") extReqs.push(u);
   if (p.type === "Fetch" || p.type === "XHR") fetchReqs.push(u);
 });
 
-const VIEWPORTS = [
-  [1024, 768],
-  [1170, 800],
-  [1280, 720],
-  [1440, 900],
-  [1920, 1080],
-  [390, 844],
-];
+const VIEWPORTS = [[1024, 768], [1170, 800], [1280, 720], [1440, 900], [1920, 1080], [390, 844]];
 
 async function waitReady() {
   await evalJson(`new Promise((resolve, reject) => {
@@ -74,7 +73,7 @@ async function waitReady() {
     poll();
   })`);
   await evalJson("document.fonts.ready");
-  await new Promise((r) => setTimeout(r, 80));
+  await new Promise((r) => setTimeout(r, 70));
 }
 
 async function scrapeScalar(fmt) {
@@ -91,87 +90,93 @@ async function scrapeScalar(fmt) {
 
 try {
   const report = [];
-  for (const [w, h] of VIEWPORTS) {
-    for (const theme of ["light", "dark"]) {
-      consoleErrors = [];
-      extReqs = [];
-      fetchReqs = [];
-      await page.send("Emulation.setDeviceMetricsOverride", {
-        width: w, height: h, deviceScaleFactor: 2, mobile: w <= 480,
-      });
-      await page.send("Page.navigate", { url: `${baseUrl}/?theme=${theme}&still=1` });
-      await waitReady();
+  // Audit ALL 24 states: 6 viewports x 2 themes x 2 modes (scalar + block)
+  for (const mode of ["scalar", "block"]) {
+    for (const [w, h] of VIEWPORTS) {
+      for (const theme of ["light", "dark"]) {
+        consoleErrors = [];
+        logErrors = [];
+        extReqs = [];
+        fetchReqs = [];
+        await page.send("Emulation.setDeviceMetricsOverride", {
+          width: w, height: h, deviceScaleFactor: 2, mobile: w <= 480,
+        });
+        await page.send("Page.navigate", { url: `${baseUrl}/?theme=${theme}&still=1#mode=${mode}&demo=q4k` });
+        await waitReady();
 
-      const metrics = await evalJson(`(() => {
-        const controls = Array.from(document.querySelectorAll("button, a[href], select, input, [role='tab']"))
-          .filter((el) => {
-            if (el.classList.contains("skip")) return false;
-            const r = el.getBoundingClientRect();
-            const cs = getComputedStyle(el);
-            return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
-          });
-        const undersized = controls
-          .map((el) => {
-            const r = el.getBoundingClientRect();
-            return { tag: el.tagName, id: el.id || el.className, w: Math.round(r.width), h: Math.round(r.height) };
-          })
-          .filter((c) => c.h < 44 || c.w < 44);
-        const shellRect = document.getElementById("instrument-shell").getBoundingClientRect();
-        const roRect = document.querySelector(".readout-grid").getBoundingClientRect();
-        return {
-          overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
-          shellTop: Math.round(shellRect.top),
-          readoutBottom: Math.round(roRect.bottom),
-          fontsLoaded: Array.from(document.fonts).filter((f) => f.status === "loaded").length,
-          undersized,
-        };
-      })()`);
+        const metrics = await evalJson(`(() => {
+          const controls = Array.from(document.querySelectorAll("button, a[href], select, input, [role='tab']"))
+            .filter((el) => {
+              if (el.classList.contains("skip")) return false;
+              const r = el.getBoundingClientRect();
+              const cs = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+            });
+          const undersized = controls
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              return { tag: el.tagName, id: el.id || el.className, w: Math.round(r.width), h: Math.round(r.height) };
+            })
+            .filter((c) => c.h < 44 || c.w < 44);
+          const shellRect = document.getElementById("instrument-shell").getBoundingClientRect();
+          const roRect = document.querySelector(".readout-grid").getBoundingClientRect();
+          return {
+            overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+            shellTop: Math.round(shellRect.top),
+            readoutBottom: Math.round(roRect.bottom),
+            fontsLoaded: Array.from(document.fonts).filter((f) => f.status === "loaded").length,
+            cspViolations: (window.__cspViolations || []).length,
+            undersized,
+          };
+        })()`);
 
-      await evalJson(`(() => { ${axeSrc}; return true; })()`);
-      const axe = await evalJson(`axe.run(document, { rules: { "color-contrast": { enabled: true } } }).then(r => ({
-        violations: r.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 3).map(n => n.html) }))
-      }))`);
+        await evalJson(`(() => { ${axeSrc}; return true; })()`);
+        const axe = await evalJson(`axe.run(document, { rules: { "color-contrast": { enabled: true } } }).then(r => ({
+          violations: r.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 3).map(n => n.html) }))
+        }))`);
 
-      assert.equal(metrics.overflowPx, 0, `${w}x${h} ${theme}: overflow=${metrics.overflowPx}px`);
-      assert.equal(consoleErrors.length, 0, `${w}x${h} ${theme}: console errors ${JSON.stringify(consoleErrors)}`);
-      assert.equal(extReqs.length, 0, `${w}x${h} ${theme}: external reqs ${JSON.stringify(extReqs)}`);
-      assert.equal(fetchReqs.length, 0, `${w}x${h} ${theme}: fetch/XHR reqs ${JSON.stringify(fetchReqs)}`);
-      assert.equal(metrics.undersized.length, 0, `${w}x${h} ${theme}: undersized controls ${JSON.stringify(metrics.undersized.slice(0, 5))}`);
-      assert.equal(axe.violations.length, 0, `${w}x${h} ${theme}: axe violations ${JSON.stringify(axe.violations)}`);
-      if (w === 390) assert.ok(metrics.shellTop <= 420, `390x844 shellTop=${metrics.shellTop} > 420`);
-      if (w === 1440) assert.ok(metrics.readoutBottom <= 900, `1440x900 readoutBottom=${metrics.readoutBottom} > 900`);
+        const tag = `${mode} ${w}x${h} ${theme}`;
+        assert.equal(metrics.overflowPx, 0, `${tag}: overflow=${metrics.overflowPx}px`);
+        assert.equal(consoleErrors.length, 0, `${tag}: console errors ${JSON.stringify(consoleErrors)}`);
+        assert.equal(logErrors.length, 0, `${tag}: browser log errors ${JSON.stringify(logErrors)}`);
+        assert.equal(metrics.cspViolations, 0, `${tag}: CSP violations detected`);
+        assert.equal(extReqs.length, 0, `${tag}: external reqs ${JSON.stringify(extReqs)}`);
+        assert.equal(fetchReqs.length, 0, `${tag}: fetch/XHR reqs ${JSON.stringify(fetchReqs)}`);
+        assert.equal(metrics.undersized.length, 0, `${tag}: undersized controls ${JSON.stringify(metrics.undersized.slice(0, 5))}`);
+        assert.equal(axe.violations.length, 0, `${tag}: axe violations ${JSON.stringify(axe.violations)}`);
+        if (w === 390) assert.ok(metrics.shellTop <= 420, `${tag}: shellTop=${metrics.shellTop} > 420`);
+        if (mode === "scalar" && w === 1440) assert.ok(metrics.readoutBottom <= 900, `${tag}: readoutBottom=${metrics.readoutBottom} > 900`);
 
-      if (SHOTS_DIR) {
-        const png = await page.send("Page.captureScreenshot", { format: "png" });
-        fs.writeFileSync(path.join(SHOTS_DIR, `app-${theme}-${w}x${h}.png`), Buffer.from(png.data, "base64"));
+        if (SHOTS_DIR && (mode === "scalar" || (w === 1440 || w === 390))) {
+          const png = await page.send("Page.captureScreenshot", { format: "png" });
+          const prefix = mode === "scalar" ? "app" : "block";
+          fs.writeFileSync(path.join(SHOTS_DIR, `${prefix}-${theme}-${w}x${h}.png`), Buffer.from(png.data, "base64"));
+        }
+        report.push({ mode, viewport: `${w}x${h}`, theme, ...metrics, axe: axe.violations.length, consoleErrors: 0, logErrors: 0, extReqs: 0, fetchReqs: 0 });
       }
-      report.push({ viewport: `${w}x${h}`, theme, ...metrics, axe: axe.violations.length, consoleErrors: 0, extReqs: 0, fetchReqs: 0 });
     }
   }
 
-  // Live DOM bit-click mutation + independent Python oracle scraping across required vectors
+  // Live DOM bit-click mutation + prototype-key resilience + independent Python DOM oracle
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
-  await page.send("Page.navigate", { url: `${baseUrl}/?theme=light&still=1` });
+  await page.send("Page.navigate", { url: `${baseUrl}/?theme=light&still=1#fmt=toString&rm=constructor` });
   await waitReady();
+  assert.equal((await scrapeScalar("fp64")).raw_hex, "0x3fd3333333333334", "Prototype hash keys must fall back cleanly to 0.1+0.2");
 
   const scalars = [];
-  scalars.push(await scrapeScalar("fp64")); // 0.1 + 0.2
-  // Click bit 0 -> must mutate hex from ...3334 to ...3335
+  scalars.push(await scrapeScalar("fp64"));
   await evalJson(`document.querySelector('[data-bit-index="0"]').click()`);
   const afterBit0 = await scrapeScalar("fp64");
   assert.equal(afterBit0.raw_hex, "0x3fd3333333333335", "Bit-click failed to mutate decoded state");
   scalars.push(afterBit0);
 
-  // Min subnormal 2^-1074 (1,076 chars) + expand toggle
   await evalJson(`document.getElementById("btn-min-sub").click()`);
   const sub64 = await scrapeScalar("fp64");
-  assert.equal(sub64.exact_decimal.length, 1076, "2^-1074 must have 1,076 exact chars");
+  assert.equal(sub64.exact_decimal.length, 1076);
   await evalJson(`document.getElementById("toggle-exact").click()`);
-  const fullVis = await evalJson(`!document.getElementById("ro-dec-full").hidden && document.getElementById("ro-dec-full").textContent.length === 1076`);
-  assert.equal(fullVis, true, "Expand exact toggle failed for 2^-1074");
+  assert.equal(await evalJson(`!document.getElementById("ro-dec-full").hidden && document.getElementById("ro-dec-full").textContent.length === 1076`), true);
   scalars.push(sub64);
 
-  // OCP E4M3 @ 448 -> toggle bit 0 -> 0x7f NaN
   await evalJson(`document.getElementById("preset-e4m3").click()`);
   scalars.push(await scrapeScalar("e4m3"));
   await evalJson(`document.querySelector('[data-bit-index="0"]').click()`);
@@ -179,34 +184,21 @@ try {
   assert.equal(e4Nan.category, "NaN");
   scalars.push(e4Nan);
 
-  // MXFP4 E8M0=0xFF NaN, FP32 min subnormal 2^-149, Posit16 minpos
   for (const [fmt, bits] of [["mxfp4", "0xff2"], ["fp32", "0x00000001"], ["posit16", "0x0001"]]) {
     await evalJson(`window.location.hash = "#fmt=${fmt}&bits=${bits}&mode=scalar"`);
     await new Promise((r) => setTimeout(r, 60));
     scalars.push(await scrapeScalar(fmt));
   }
 
-  // Mode 2: Q4_K golden block + MXFP4 0xFF all-32 NaN + Block screenshots
-  if (SHOTS_DIR) {
-    for (const theme of ["light", "dark"]) {
-      await page.send("Page.navigate", { url: `${baseUrl}/?theme=${theme}&still=1#mode=block&demo=q4k` });
-      await waitReady();
-      const png = await page.send("Page.captureScreenshot", { format: "png" });
-      fs.writeFileSync(path.join(SHOTS_DIR, `block-${theme}-1440x900.png`), Buffer.from(png.data, "base64"));
-    }
-  }
-  await page.send("Page.navigate", { url: `${baseUrl}/?theme=light&still=1` });
-  await waitReady();
   await evalJson(`document.getElementById("preset-q4k").click()`);
   await new Promise((r) => setTimeout(r, 60));
   await evalJson(`document.getElementById("q4k-load-golden").click()`);
   const q4k = JSON.parse(await evalJson(`document.getElementById("q4k-weights-sample").dataset.q4kJson`));
   await evalJson(`document.getElementById("mx-nan").click()`);
-  const allNanCount = await evalJson(`document.querySelectorAll("#mx-grid .mx-cell.nan").length`);
-  assert.equal(allNanCount, 32, "MXFP4 E8M0=0xFF must mark all 32 UI cells as NaN");
+  assert.equal(await evalJson(`document.querySelectorAll("#mx-grid .mx-cell.nan").length`), 32);
 
   fs.writeFileSync(ORACLE_OUT, JSON.stringify({ scalars, q4k }, null, 2) + "\n");
-  execFileSync("python3", [ORACLE_PY, ORACLE_OUT], { stdio: "inherit" });
+  execFileSync("python3", ["-I", ORACLE_PY, ORACLE_OUT], { stdio: "inherit" });
 
   // Verify embedded-WOFF2 SVG plates >= 8% text headroom
   const plateChecks = [];
@@ -214,7 +206,7 @@ try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 740, deviceScaleFactor: 2, mobile: false });
     await page.send("Page.navigate", { url: `${baseUrl}/plate-${mode}.svg` });
     await evalJson("document.fonts.ready");
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 90));
     const chk = await evalJson(`(() => {
       const nodes = Array.from(document.querySelectorAll("text[data-max-w]"));
       const tight = [];
@@ -225,7 +217,7 @@ try {
       }
       return { total: nodes.length, tight };
     })()`);
-    assert.ok(chk.total > 20, `Expected >20 measured SVG text nodes, got ${chk.total}`);
+    assert.ok(chk.total > 20);
     assert.equal(chk.tight.length, 0, `SVG plate ${mode} tight text (<8% headroom): ${JSON.stringify(chk.tight)}`);
     if (SHOTS_DIR) {
       const png = await page.send("Page.captureScreenshot", { format: "png" });

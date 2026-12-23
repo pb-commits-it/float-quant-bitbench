@@ -22,10 +22,12 @@ export interface AppState {
   demo: DemoSlug;
 }
 
-export const FORMAT_META: Record<
-  FormatSlug,
-  { id: number; label: string; width: number; expBits: number; mantBits: number; bias: number }
-> = {
+export const FORMAT_META: Readonly<
+  Record<
+    FormatSlug,
+    { id: number; label: string; width: number; expBits: number; mantBits: number; bias: number }
+  >
+> = Object.freeze({
   fp64: { id: 0, label: "FP64", width: 64, expBits: 11, mantBits: 52, bias: 1023 },
   fp32: { id: 1, label: "FP32", width: 32, expBits: 8, mantBits: 23, bias: 127 },
   fp16: { id: 2, label: "FP16", width: 16, expBits: 5, mantBits: 10, bias: 15 },
@@ -34,15 +36,15 @@ export const FORMAT_META: Record<
   e5m2: { id: 5, label: "E5M2", width: 8, expBits: 5, mantBits: 2, bias: 15 },
   mxfp4: { id: 6, label: "MXFP4", width: 12, expBits: 8, mantBits: 4, bias: 127 },
   posit16: { id: 7, label: "Posit16", width: 16, expBits: 1, mantBits: 0, bias: 0 },
-};
+});
 
-export const ROUND_IDS: Record<RoundSlug, number> = {
+export const ROUND_IDS: Readonly<Record<RoundSlug, number>> = Object.freeze({
   rne: 0,
   rtz: 1,
   rtn: 2,
   rtp: 3,
   rna: 4,
-};
+});
 
 export const DEFAULT_STATE: AppState = {
   fmt: "fp64",
@@ -79,12 +81,12 @@ export function encodeHash(state: AppState): string {
 }
 
 function parseFormat(raw: string | null): FormatSlug {
-  if (raw && raw in FORMAT_META) return raw as FormatSlug;
+  if (raw && Object.hasOwn(FORMAT_META, raw)) return raw as FormatSlug;
   return DEFAULT_STATE.fmt;
 }
 
 function parseRound(raw: string | null): RoundSlug {
-  if (raw && raw in ROUND_IDS) return raw as RoundSlug;
+  if (raw && Object.hasOwn(ROUND_IDS, raw)) return raw as RoundSlug;
   return DEFAULT_STATE.rm;
 }
 

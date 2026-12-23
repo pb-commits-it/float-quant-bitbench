@@ -33,3 +33,14 @@ test("URL hash handles malformed inputs safely and supports short #f= alias", ()
   assert.equal(alias.demo, "swamp");
   assert.equal(Object.keys(FORMAT_META).length, 8);
 });
+
+test("URL hash rejects prototype-chain keys without throwing", () => {
+  for (const key of ["__proto__", "toString", "constructor", "hasOwnProperty", "valueOf"]) {
+    const s1 = decodeHash(`#fmt=${key}&rm=${key}&bits=0x1`);
+    assert.equal(s1.fmt, DEFAULT_STATE.fmt, `prototype fmt key ${key} must fall back`);
+    assert.equal(s1.rm, DEFAULT_STATE.rm, `prototype rm key ${key} must fall back`);
+    const s2 = decodeHash(`#f=${key}&rm=${key}`);
+    assert.equal(s2.fmt, DEFAULT_STATE.fmt);
+    assert.equal(s2.rm, DEFAULT_STATE.rm);
+  }
+});

@@ -24,7 +24,7 @@ export async function startStaticServer(rootDir, extraRoutes = {}) {
       const target = extraRoutes[urlPath];
       const ext = path.extname(target).toLowerCase();
       res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
-      fs.createReadStream(target).pipe(res);
+      fs.createReadStream(target).on("error", () => res.destroy()).pipe(res);
       return;
     }
     const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
@@ -41,7 +41,7 @@ export async function startStaticServer(rootDir, extraRoutes = {}) {
     }
     const ext = path.extname(full).toLowerCase();
     res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
-    fs.createReadStream(full).pipe(res);
+    fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
   });
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -104,19 +104,23 @@ async function openCdpSocket(url) {
 export async function launchHeadlessChrome() {
   const bin = findChromeBin();
   const userData = fs.mkdtempSync("/tmp/fqb-cdp-");
-  const chrome = spawn(
-    bin,
-    [
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-gpu",
-      "--disable-dev-shm-usage",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${userData}`,
-      "about:blank",
-    ],
-    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TMPDIR: "/tmp" } }
-  );
+  const needNoSandbox =
+    process.env.CI === "true" ||
+    process.env.CHROME_NO_SANDBOX === "1" ||
+    fs.existsSync("/.dockerenv");
+  const chromeArgs = [
+    "--headless=new",
+    ...(needNoSandbox ? ["--no-sandbox"] : []),
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${userData}`,
+    "about:blank",
+  ];
+  const chrome = spawn(bin, chromeArgs, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, TMPDIR: "/tmp" },
+  });
 
   const wsUrl = await new Promise((resolve, reject) => {
     let buf = "";

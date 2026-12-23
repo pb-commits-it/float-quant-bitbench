@@ -1,11 +1,11 @@
 # float-quant-bitbench
 
-Self-contained (`0` external requests, `0` runtime JavaScript dependencies, `0` crates.io dependencies) bit-level floating-point and AI block-quantization surgical bench compiled from `#![no_std]` Rust to WebAssembly (`25.82 KiB` raw `.wasm`).
+Self-contained (`0` external requests, `0` runtime JavaScript dependencies, `0` crates.io dependencies) bit-level floating-point and AI block-quantization surgical bench compiled from `#![no_std]` Rust (`#![forbid(unsafe_code)]` in `bitbench-core`) to WebAssembly (`25.82 KiB` raw `.wasm`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/architecture-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./assets/architecture-light.svg">
-  <img alt="float-quant-bitbench architecture, measured CPU benchmarks, and exhaustive oracle verification matrix" src="./assets/architecture-light.svg" width="1280">
+  <img alt="float-quant-bitbench architecture, reference CPU benchmarks, and exhaustive oracle verification matrix" src="./assets/architecture-light.svg" width="1280">
 </picture>
 
 ## Why This Exists
@@ -35,7 +35,7 @@ Numerical bugs in inference runtimes and training loops usually live at bit-leve
 
 All scalar formats support 5 rounding modes (`RNE`, `RTZ`, `RTN`, `RTP`, `RNA`), flush-to-zero (`FTZ`), saturation (`SAT`), ULP neighbor stepping, and deterministic URL hash round-trips (`#fmt=fp64&bits=0x3fd3333333333334&rm=rne&ftz=0&sat=0&mode=scalar&demo=q4k`).
 
-## Measured Artifacts & CPU Benchmarks
+## Measured Artifacts & Reference CPU Benchmarks
 
 Measured on `AMD Ryzen 7 9700X 8-Core Processor` (Linux x86_64, Rust `1.85.0`, `binaryen version_123`, Node `v24.8.0`, Chrome `159`). **GPU: not measured (100% CPU).**
 
@@ -44,11 +44,11 @@ Measured on `AMD Ryzen 7 9700X 8-Core Processor` (Linux x86_64, Rust `1.85.0`, `
 | Artifact | Uncompressed | Gzip (`-9`) | Brotli (`-11`) | Notes |
 |---|---:|---:|---:|---|
 | `dist/bitbench.wasm` | `26,444 B` (`25.82 KiB`) | `12,608 B` (`12.31 KiB`) | `11,155 B` (`10.89 KiB`) | `31,207 B` before `wasm-opt -Oz`; `0` WASM imports; exact `4 MiB` linear memory cap |
-| `web/dist/bitbench-wasm.js` | `35,480 B` (`34.65 KiB`) | `16,729 B` (`16.34 KiB`) | `15,234 B` (`14.88 KiB`) | Same-origin embedded JS module keeping CSP `connect-src 'none'` (`0` fetch/XHR) |
-| `web/dist/app.js` | `26,704 B` (`26.08 KiB`) | `8,845 B` (`8.64 KiB`) | — | Zero runtime JS dependencies |
-| `web/assets/fonts/*.woff2` | `176 KiB` (8 files) | — | — | Bundled SIL OFL 1.1 (`Instrument Serif`, `Inter Tight`, `IBM Plex Mono`) |
+| `web/dist/bitbench-wasm.js` | `35,480 B` (`34.65 KiB`) | `16,729 B` (`16.34 KiB`) | `15,234 B` (`14.88 KiB`) | Same-origin embedded script keeping CSP `connect-src 'none'` (`0` fetch/XHR) |
+| `web/dist/app.js` | `27,681 B` (`27.03 KiB`) | `9,185 B` (`8.97 KiB`) | — | Zero runtime JS dependencies |
+| `web/assets/fonts/*.woff2` | `155,592 B` (`151.95 KiB`, 8 files) | — | — | Bundled SIL OFL 1.1 (`Instrument Serif`, `Inter Tight`, `IBM Plex Mono`; see `SOURCES.md`) |
 
-### CPU Micro-Benchmarks
+### Reference CPU Micro-Benchmarks (`node tools/bench_wasm.mjs dist/bitbench.wasm`)
 
 | Operation | Samples (`n`) | p50 (ms) | p95 (ms) | GPU |
 |---|---:|---:|---:|---|
@@ -61,10 +61,14 @@ Measured on `AMD Ryzen 7 9700X 8-Core Processor` (Linux x86_64, Rust `1.85.0`, `
 
 ```bash
 # Run the complete verification pipeline (Rust 1.85.0 fmt/clippy/exhaustive tests,
-# <90 KiB WASM build, headless Node WASM checks, web build, URL-state tests,
-# 12-viewport x theme Chrome CDP + axe-core + >=44px controls + independent Python
-# Fractions/Decimal DOM oracle + SVG >=8% headroom + gitleaks + cargo-audit + npm audit)
+# <90 KiB WASM build, headless Node WASM checks, reproducible CPU bench, web build,
+# URL-state tests, SVG plate drift check, 24-state Scalar+Block Chrome CDP + axe-core +
+# Log/CSP + >=44px controls + independent Python Fractions/Decimal DOM oracle +
+# SVG >=8% headroom + gitleaks + cargo-audit + npm audit)
 ./scripts/verify.sh
+
+# Run standalone CPU micro-benchmarks (writes dist/bench.json)
+node tools/bench_wasm.mjs dist/bitbench.wasm dist/bench.json
 
 # Serve the offline web bundle locally on 127.0.0.1:4173 (strict CSP, 0 external calls)
 node web/tools/serve_local.mjs
@@ -73,9 +77,9 @@ node web/tools/serve_local.mjs
 ## Verification Architecture
 
 1. **Exhaustive Rust Oracle (`crates/bitbench-core/tests/exhaustive_oracle.rs`):** iterates all `256` `E4M3`/`E5M2` states, all `65,536` `FP16`/`BF16`/`Posit16` states, and all `4,096` scalar `MXFP4` states across all 5 rounding modes (`0` ULP error), plus `FP64` `±2^-1074` (`1,076`/`1,077` chars), `f64::MAX` (`309` chars), and `FP32` `2^-149` (`151` chars).
-2. **Independent Python UI Oracle (`tools/verify_ui_oracle.py`):** scrapes live raw hex, exact decimals, ULP spacing, `E4M3` `448`/`NaN`, `MXFP4` `E8M0=0xFF`, and 144-byte `Q4_K` weights directly from Chrome's rendered DOM and recomputes every expected string independently with Python's `fractions.Fraction` and `decimal.Decimal` (`prec = 2000`).
-3. **12-State Headless Chrome CDP & Accessibility (`web/tools/verify_ui_cdp.mjs`):** verifies `1024×768`, `1170×800`, `1280×720`, `1440×900`, `1920×1080`, and `390×844` in both light and dark themes (`?still=1`) for `0px` horizontal overflow, `0` `axe-core` violations, `0` console errors, `0` external/fetch requests, `>= 44px` interactive targets, live bit-click DOM mutation, and `>= 8%` SVG text headroom across all `57` labels per plate.
+2. **Independent Python UI Oracle (`tools/verify_ui_oracle.py`, invoked with `python3 -I`):** scrapes live raw hex, exact decimals, ULP neighbors, ULP spacing, `E4M3` `448`/`NaN`, `MXFP4` `E8M0=0xFF`, and 144-byte `Q4_K` weights directly from Chrome's rendered DOM, then independently derives every expected decimal, ULP neighbor bit pattern, ULP distance, and `Q4_K` weight purely from raw bits via Python `fractions.Fraction`, `decimal.Decimal` (`prec = 2000`), and `struct` (with explicit checks immune to `python3 -O`).
+3. **24-State Headless Chrome CDP & Accessibility (`web/tools/verify_ui_cdp.mjs`):** verifies `1024×768`, `1170×800`, `1280×720`, `1440×900`, `1920×1080`, and `390×844` in both light and dark themes across both `Scalar Formats` and `Block Quant & Swamping` modes (`24` states total, `?still=1`) for `0px` horizontal overflow, `0` `axe-core` violations, `0` console/browser-log errors, `0` CSP violations, `0` external/fetch requests, `>= 44px` interactive targets, live bit-click DOM mutation, prototype-key URL resilience, and `>= 8%` SVG text headroom across all `73` labels per plate.
 
 ## License
 
-MIT License — see [`LICENSE`](./LICENSE). Bundled fonts (`Instrument Serif`, `Inter Tight`, `IBM Plex Mono`) are distributed under the SIL Open Font License 1.1 (`web/assets/fonts/OFL-LICENSE.txt`).
+MIT License — see [`LICENSE`](./LICENSE). Bundled fonts (`Instrument Serif`, `Inter Tight`, `IBM Plex Mono`) are distributed under the SIL Open Font License 1.1 (`web/assets/fonts/OFL-LICENSE.txt`, provenance and SHA-256 digests in `web/assets/fonts/SOURCES.md`).

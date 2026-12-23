@@ -24,20 +24,20 @@ echo "==> Build standalone WASM binary (<90 KiB)"
 "${ROOT}/scripts/install_toolchain.sh" wasm
 "${ROOT}/scripts/build_wasm.sh"
 
-echo "==> Headless Node.js WASM verification & independent Python oracle"
+echo "==> Headless Node.js WASM verification, reproducible CPU bench, & independent Python oracle"
 node "${ROOT}/tools/test_wasm_headless.mjs" "${ROOT}/dist/bitbench.wasm"
+node "${ROOT}/tools/bench_wasm.mjs" "${ROOT}/dist/bitbench.wasm" "${ROOT}/dist/bench.json"
 node "${ROOT}/tools/capture_wasm_oracle.mjs" "${ROOT}/dist/bitbench.wasm" "${ROOT}/dist/wasm-oracle-capture.json"
-python3 "${ROOT}/tools/verify_ui_oracle.py" "${ROOT}/dist/wasm-oracle-capture.json"
+python3 -I "${ROOT}/tools/verify_ui_oracle.py" "${ROOT}/dist/wasm-oracle-capture.json"
 
-echo "==> Build offline web instrument, URL-state tests, and Atlas SVG plates"
-if [ ! -d "${ROOT}/web/node_modules/esbuild" ]; then
-  npm ci --include=dev --prefix "${ROOT}/web"
-fi
+echo "==> Build offline web instrument, URL-state tests, and verify committed Atlas SVG plates"
+npm ci --include=dev --prefix "${ROOT}/web"
 npm run build --prefix "${ROOT}/web"
 node --test "${ROOT}/web/test/url_state.test.mjs"
 node "${ROOT}/tools/generate_plates.mjs"
+git diff --exit-code -- assets/
 
-echo "==> 12-state headless Chrome CDP, axe-core, Python DOM oracle, and SVG headroom check"
+echo "==> 24-state (Scalar + Block) headless Chrome CDP, axe-core, Log/CSP, Python DOM oracle, & SVG headroom"
 flock /tmp/float-quant-bitbench-chrome.lock node "${ROOT}/web/tools/verify_ui_cdp.mjs" "${ROOT}/web/dist"
 
 echo "==> Security scanners (gitleaks + cargo-audit + npm audit)"

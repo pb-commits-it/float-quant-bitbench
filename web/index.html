@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Self-contained floating-point and AI block-quantization bit-level surgical instrument powered by no_std Rust WebAssembly.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
   <title>float-quant-bitbench · Bit-Level Floating-Point &amp; Quantization Instrument</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preload" as="font" type="font/woff2" href="./assets/fonts/ibm-plex-mono-latin-400-normal.woff2" crossorigin>
@@ -35,8 +35,8 @@
       <section id="instrument-shell" class="instrument-shell" aria-label="Floating-point and quantization bench">
         <div class="shell-top">
           <div class="mode-switch" role="tablist" aria-label="Workbench mode">
-            <button id="mode-scalar" class="mode-btn" role="tab" aria-selected="true" aria-controls="pane-scalar" type="button">1. Scalar Formats</button>
-            <button id="mode-block" class="mode-btn" role="tab" aria-selected="false" aria-controls="pane-block" type="button">2. Block Quant &amp; Swamping</button>
+            <button id="mode-scalar" class="mode-btn" role="tab" tabindex="0" aria-selected="true" aria-controls="pane-scalar" type="button">1. Scalar Formats</button>
+            <button id="mode-block" class="mode-btn" role="tab" tabindex="-1" aria-selected="false" aria-controls="pane-block" type="button">2. Block Quant &amp; Swamping</button>
           </div>
           <div class="preset-bar" aria-label="One-click failure presets">
             <span class="preset-lbl">Presets:</span>
@@ -68,7 +68,7 @@
           <div class="bit-plate">
             <div class="bit-meta">
               <span id="bit-meta-label">FP64 · 1 SIGN | 11 EXP (BIAS 1023) | 52 MANTISSA · 0x3fd3333333333334</span>
-              <span id="bit-status-pill" class="status-pill alert">Normal · 0.1 + 0.2 (+4.44e-17 drift vs 0.3)</span>
+              <span id="bit-status-pill" class="status-pill alert" aria-live="polite">Normal · 0.1 + 0.2 (+4.44e-17 drift vs 0.3)</span>
             </div>
             <div id="bit-strip" class="bit-strip" role="group" aria-label="Interactive bit toggle grid (Arrow keys, Space, 0, 1)"></div>
           </div>
@@ -81,7 +81,7 @@
             </div>
             <div class="readout-box">
               <div class="readout-k">Exact Dyadic Decimal ([u8; 1152])</div>
-              <div id="ro-dec" class="readout-v">0.3000000000000000444089209850062616169452667236328125</div>
+              <div id="ro-dec" class="readout-v" aria-live="polite">0.3000000000000000444089209850062616169452667236328125</div>
               <div class="ro-actions">
                 <button id="toggle-exact" class="btn" type="button" hidden>Expand exact digits</button>
                 <button id="copy-exact" class="btn" type="button">Copy exact</button>
@@ -176,7 +176,7 @@
                   <button id="mx-nan" class="btn" type="button">Set E8M0 = 0xFF (NaN)</button>
                   <button id="mx-reset" class="btn" type="button">Reset 0x7F</button>
                 </div>
-                <div id="mx-grid" class="mx-grid" aria-label="32 dequantized MXFP4 block values"></div>
+                <div id="mx-grid" class="mx-grid" role="group" aria-label="32 dequantized MXFP4 block values"></div>
               </div>
             </div>
 

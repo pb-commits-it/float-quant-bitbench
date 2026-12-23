@@ -94,6 +94,26 @@
   --grid-dot: rgba(233, 230, 221, 0.08);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0A1834;
+    --paper-hi: #10224A;
+    --paper-lo: #07122A;
+    --ink: #E9E6DD;
+    --ink-2: #C8CCD6;
+    --ink-3: #A4AEC2;
+    --cy: #1F3FA8;
+    --cy-ink: #8BB2FF;
+    --cy-soft: rgba(139, 178, 255, 0.15);
+    --verm: #EE5C40;
+    --verm-ink: #FF957E;
+    --verm-soft: rgba(238, 92, 64, 0.17);
+    --rule: rgba(233, 230, 221, 0.30);
+    --rule-soft: rgba(233, 230, 221, 0.15);
+    --grid-dot: rgba(233, 230, 221, 0.08);
+  }
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
 }

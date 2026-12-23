@@ -124,21 +124,34 @@ export function renderBitGrid(
     idxSmall.textContent = String(i);
     btn.append(srPrefix, valSpan, idxSmall);
 
+    const moveFocus = (targetIdx: number) => {
+      for (let j = 0; j < buttons.length; j++) {
+        buttons[j].tabIndex = j === targetIdx ? 0 : -1;
+      }
+      buttons[targetIdx].focus();
+    };
+
     btn.addEventListener("click", () => cb.onToggleBit(i));
+    btn.addEventListener("focus", () => {
+      const pos = width - 1 - i;
+      for (let j = 0; j < buttons.length; j++) {
+        buttons[j].tabIndex = j === pos ? 0 : -1;
+      }
+    });
     btn.addEventListener("keydown", (ev) => {
       const pos = width - 1 - i;
       if (ev.key === "ArrowRight" && pos + 1 < buttons.length) {
         ev.preventDefault();
-        buttons[pos + 1].focus();
+        moveFocus(pos + 1);
       } else if (ev.key === "ArrowLeft" && pos > 0) {
         ev.preventDefault();
-        buttons[pos - 1].focus();
+        moveFocus(pos - 1);
       } else if (ev.key === "Home") {
         ev.preventDefault();
-        buttons[0].focus();
+        moveFocus(0);
       } else if (ev.key === "End") {
         ev.preventDefault();
-        buttons[buttons.length - 1].focus();
+        moveFocus(buttons.length - 1);
       } else if (ev.key === "0") {
         ev.preventDefault();
         cb.onSetBit(i, 0);

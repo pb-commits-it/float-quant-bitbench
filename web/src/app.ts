@@ -4,6 +4,7 @@ import { BlockQuantController } from "./q4k_inspector";
 import {
   AppState,
   decodeHash,
+  DEFAULT_STATE,
   encodeHash,
   FORMAT_META,
   FormatSlug,
@@ -89,7 +90,15 @@ async function main(): Promise<void> {
 
   const wasm = await BitbenchWasm.loadFromEmbedded();
   const blockCtrl = new BlockQuantController(wasm);
-  let state: AppState = decodeHash(window.location.hash);
+  function safeDecodeHash(hash: string): AppState {
+    try {
+      return decodeHash(hash);
+    } catch {
+      return { ...DEFAULT_STATE };
+    }
+  }
+
+  let state: AppState = safeDecodeHash(window.location.hash);
   let scaleMode: "log" | "linear" = "log";
   let lastDecoded: DecodedScalarJson | null = null;
   let exactExpanded = false;
@@ -111,8 +120,16 @@ async function main(): Promise<void> {
   function render(focusBit?: number): void {
     syncHash();
     const isScalar = state.mode === "scalar";
-    document.getElementById("mode-scalar")?.setAttribute("aria-selected", String(isScalar));
-    document.getElementById("mode-block")?.setAttribute("aria-selected", String(!isScalar));
+    const tabScalar = document.getElementById("mode-scalar");
+    const tabBlock = document.getElementById("mode-block");
+    if (tabScalar) {
+      tabScalar.setAttribute("aria-selected", String(isScalar));
+      tabScalar.tabIndex = isScalar ? 0 : -1;
+    }
+    if (tabBlock) {
+      tabBlock.setAttribute("aria-selected", String(!isScalar));
+      tabBlock.tabIndex = isScalar ? -1 : 0;
+    }
     const pScalar = document.getElementById("pane-scalar");
     const pBlock = document.getElementById("pane-block");
     if (pScalar) pScalar.hidden = !isScalar;
@@ -215,8 +232,22 @@ async function main(): Promise<void> {
     if (nlSvg && nlMeta) renderNumberLine(nlSvg, nlMeta, state.fmt, dec, scaleMode);
   }
 
-  document.getElementById("mode-scalar")?.addEventListener("click", () => { state.mode = "scalar"; render(); });
-  document.getElementById("mode-block")?.addEventListener("click", () => { state.mode = "block"; render(); });
+  const tabScalarBtn = document.getElementById("mode-scalar");
+  const tabBlockBtn = document.getElementById("mode-block");
+  const onTabKey = (ev: KeyboardEvent) => {
+    if (ev.key === "ArrowRight" || ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") {
+      ev.preventDefault();
+      const nextScalar =
+        ev.key === "Home" ? true : ev.key === "End" ? false : state.mode !== "scalar";
+      state.mode = nextScalar ? "scalar" : "block";
+      render();
+      (nextScalar ? tabScalarBtn : tabBlockBtn)?.focus();
+    }
+  };
+  tabScalarBtn?.addEventListener("click", () => { state.mode = "scalar"; render(); });
+  tabBlockBtn?.addEventListener("click", () => { state.mode = "block"; render(); });
+  tabScalarBtn?.addEventListener("keydown", onTabKey);
+  tabBlockBtn?.addEventListener("keydown", onTabKey);
   document.getElementById("preset-0102")?.addEventListener("click", () => {
     state = { ...state, mode: "scalar", fmt: "fp64", bits: 0x3fd3333333333334n };
     exactExpanded = false;
@@ -236,7 +267,7 @@ async function main(): Promise<void> {
   document.querySelectorAll<HTMLButtonElement>(".fmt-btn").forEach((b) => {
     b.addEventListener("click", () => {
       const nextFmt = b.dataset.fmt as FormatSlug;
-      if (!(nextFmt in FORMAT_META)) return;
+      if (!Object.hasOwn(FORMAT_META, nextFmt)) return;
       const curVal = lastDecoded ? Number(lastDecoded.exact_decimal) : 1.0;
       const encoded = wasm.encodeScalar(
         FORMAT_META[nextFmt].id,
@@ -255,7 +286,7 @@ async function main(): Promise<void> {
   document.querySelectorAll<HTMLButtonElement>(".rm-btn").forEach((b) => {
     b.addEventListener("click", () => {
       const rm = b.dataset.rm as RoundSlug;
-      if (rm in ROUND_IDS) { state.rm = rm; render(); }
+      if (Object.hasOwn(ROUND_IDS, rm)) { state.rm = rm; render(); }
     });
   });
   document.getElementById("btn-ftz")?.addEventListener("click", () => { state.ftz = !state.ftz; render(); });
@@ -278,15 +309,28 @@ async function main(): Promise<void> {
     const inp = document.getElementById("encode-input") as HTMLInputElement | null;
     const raw = (inp?.value || "").trim();
     if (!raw) return;
-    if (/^0x[0-9a-f_]+$/i.test(raw)) {
-      state.bits = maskBits(state.fmt, BigInt(raw.replace(/_/g, "")));
+    try {
+      if (/^0x_*[0-9a-f][0-9a-f_]*$/i.test(raw)) {
+        const cleanHex = raw.replace(/_/g, "");
+        if (cleanHex.length > 18) throw new RangeError("hex input exceeds 64 bits");
+        state.bits = maskBits(state.fmt, BigInt(cleanHex));
+        render();
+        return;
+      }
+      const v = Number(raw);
+      if (Number.isNaN(v) && !/^nan$/i.test(raw)) {
+        throw new SyntaxError("invalid decimal or 0x hex value");
+      }
+      const enc = wasm.encodeScalar(FORMAT_META[state.fmt].id, v, ROUND_IDS[state.rm], state.ftz, state.sat);
+      state.bits = BigInt(enc.raw_bits_hex);
       render();
-      return;
+    } catch (err) {
+      const pill = document.getElementById("bit-status-pill");
+      if (pill) {
+        pill.textContent = `Encode input error: ${err instanceof Error ? err.message : String(err)}`;
+        pill.className = "status-pill alert";
+      }
     }
-    const v = Number(raw);
-    const enc = wasm.encodeScalar(FORMAT_META[state.fmt].id, v, ROUND_IDS[state.rm], state.ftz, state.sat);
-    state.bits = BigInt(enc.raw_bits_hex);
-    render();
   });
   document.getElementById("toggle-exact")?.addEventListener("click", () => { exactExpanded = !exactExpanded; render(); });
   document.getElementById("copy-exact")?.addEventListener("click", () => {
@@ -301,7 +345,7 @@ async function main(): Promise<void> {
   });
 
   window.addEventListener("hashchange", () => {
-    state = decodeHash(window.location.hash);
+    state = safeDecodeHash(window.location.hash);
     render();
   });
 

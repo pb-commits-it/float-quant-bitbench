@@ -8,17 +8,10 @@ const ASSETS_DIR = path.join(REPO_ROOT, "assets");
 const METRICS_PATH = path.join(REPO_ROOT, "web", "dist", "bundle-metrics.json");
 fs.mkdirSync(ASSETS_DIR, { recursive: true });
 
-const M = fs.existsSync(METRICS_PATH)
-  ? JSON.parse(fs.readFileSync(METRICS_PATH, "utf8"))
-  : {
-      wasmRawBytes: 26444,
-      wasmRawKiB: 25.82,
-      wasmRawGzipBytes: 12608,
-      embeddedJsBytes: 35480,
-      embeddedJsKiB: 34.65,
-      embeddedJsGzipBytes: 16729,
-      embeddedJsBrotliBytes: 15234,
-    };
+if (!fs.existsSync(METRICS_PATH)) {
+  throw new Error(`Missing bundle metrics at ${METRICS_PATH}; run npm --prefix web run build first`);
+}
+const M = JSON.parse(fs.readFileSync(METRICS_PATH, "utf8"));
 
 function woff2Uri(file) {
   return `data:font/woff2;base64,${fs.readFileSync(path.join(FONTS_DIR, file)).toString("base64")}`;
@@ -54,6 +47,8 @@ function renderPlate(mode) {
   const W = 1280;
   const H = 740;
   const rawKiB = (M.wasmRawBytes / 1024).toFixed(2);
+  const rawGzKiB = (M.wasmRawGzipBytes / 1024).toFixed(2);
+  const rawBrKiB = (M.wasmRawBrotliBytes / 1024).toFixed(2);
   const embKiB = (M.embeddedJsBytes / 1024).toFixed(2);
   const gzKiB = (M.embeddedJsGzipBytes / 1024).toFixed(2);
   const brKiB = (M.embeddedJsBrotliBytes / 1024).toFixed(2);
@@ -126,12 +121,12 @@ ${FONT_CSS}
   <text x="1004" y="162" class="mono" font-size="11" font-weight="600" fill="${c.cy}" data-max-w="220">STAGE D · Offline Atlas UI</text>
   <text x="1004" y="185" class="sans" font-size="12" fill="${c.ink}" data-max-w="220">Strict CSP connect-src 'none'</text>
   <text x="1004" y="206" class="mono" font-size="10.5" fill="${c.ink2}" data-max-w="220">0 JS deps · local WOFF2 fonts</text>
-  <text x="1004" y="225" class="mono" font-size="10.5" fill="${c.ink2}" data-max-w="220">12 viewport x theme CDP checks</text>
+  <text x="1004" y="225" class="mono" font-size="10.5" fill="${c.ink2}" data-max-w="220">24-state Scalar+Block CDP</text>
   <text x="1004" y="244" class="mono" font-size="10.5" fill="${c.ink2}" data-max-w="220">axe 0 · &gt;=44px · 0px overflow</text>
   <text x="1004" y="266" class="mono" font-size="10" fill="${c.vermInk}" data-max-w="220">Python Fractions/Decimal oracle</text>
 
   <!-- Row 2: Bit-Layout Strip + Measured CPU Latencies -->
-  <text x="40" y="324" class="mono" font-size="11" font-weight="600" fill="${c.cy}" data-max-w="580">2. MEASURED CPU BENCHMARKS (AMD RYZEN 7 9700X · GPU: NOT MEASURED)</text>
+  <text x="40" y="324" class="mono" font-size="11" font-weight="600" fill="${c.cy}" data-max-w="580">2. REFERENCE CPU BENCHMARKS (AMD RYZEN 7 9700X · GPU: NOT MEASURED)</text>
   <rect x="40" y="338" width="600" height="346" fill="${c.paperHi}" stroke="${c.rule}" stroke-width="1"/>
 
   <text x="58" y="366" class="mono" font-size="11" font-weight="600" fill="${c.ink}" data-max-w="564">Operation (Node v24.8.0 · Rust 1.85.0 · wasm-opt -Oz)</text>
@@ -159,8 +154,8 @@ ${FONT_CSS}
 
   <line x1="56" y1="544" x2="624" y2="544" stroke="${c.rule}" stroke-width="1" stroke-dasharray="4 3"/>
   <text x="58" y="570" class="mono" font-size="11" font-weight="600" fill="${c.ink}" data-max-w="564">Artifact Transfer Sizes (Budget &lt; 90 KiB raw WASM)</text>
-  <text x="58" y="596" class="mono" font-size="11" fill="${c.ink2}" data-max-w="564">Standalone .wasm: ${M.wasmRawBytes.toLocaleString("en-US")} B (${rawKiB} KiB) · 12.31 KiB gz · 10.89 KiB br</text>
-  <text x="58" y="618" class="mono" font-size="11" fill="${c.ink2}" data-max-w="564">Embedded JS module: ${M.embeddedJsBytes.toLocaleString("en-US")} B (${embKiB} KiB) · ${gzKiB} KiB gz · ${brKiB} KiB br</text>
+  <text x="58" y="596" class="mono" font-size="11" fill="${c.ink2}" data-max-w="564">Standalone .wasm: ${M.wasmRawBytes.toLocaleString("en-US")} B (${rawKiB} KiB) · ${rawGzKiB} KiB gz · ${rawBrKiB} KiB br</text>
+  <text x="58" y="618" class="mono" font-size="11" fill="${c.ink2}" data-max-w="564">Embedded script: ${M.embeddedJsBytes.toLocaleString("en-US")} B (${embKiB} KiB) · ${gzKiB} KiB gz · ${brKiB} KiB br</text>
   <text x="58" y="642" class="mono" font-size="11" fill="${c.ink3}" data-max-w="564">p95 latencies: cold 2.20 ms · dot256 0.26 ms · Q4_K 0.035 ms · sub64 0.052 ms</text>
   <text x="58" y="666" class="mono" font-size="10.5" fill="${c.ink3}" data-max-w="564">Hardware: AMD Ryzen 7 9700X (CPU only) · GPU: not measured</text>
 
@@ -206,7 +201,7 @@ ${FONT_CSS}
   <text x="702" y="638" class="sans" font-size="11.5" fill="${c.ink}" data-max-w="504">Live browser DOM hex, exact decimals (incl. 1,076-ch 2^-1074), ULP,</text>
   <text x="702" y="655" class="sans" font-size="11.5" fill="${c.ink}" data-max-w="504">E4M3 448/NaN, MXFP4 0xFF, and Q4_K weights checked from raw bits.</text>
 
-  <text x="40" y="708" class="mono" font-size="10.5" fill="${c.ink3}" data-max-w="1200">Reproduce: ./scripts/verify.sh (Rust 1.85.0 + wasm-opt -Oz + Node v24 + Python 3 + headless Chrome CDP 12-state + axe-core)</text>
+  <text x="40" y="708" class="mono" font-size="10.5" fill="${c.ink3}" data-max-w="1200">Reproduce: ./scripts/verify.sh &amp;&amp; node tools/bench_wasm.mjs dist/bitbench.wasm (Rust 1.85.0 + Node + Python 3 + Chrome CDP)</text>
 </svg>
 `;
 }

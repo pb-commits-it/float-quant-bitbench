@@ -1,4 +1,5 @@
 #![no_std]
+#![forbid(unsafe_code)]
 
 //! `#![no_std]` bit-level floating-point and AI block-quantization codec.
 
