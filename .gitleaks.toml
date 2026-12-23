@@ -1,0 +1,4 @@
+title = "float-quant-bitbench gitleaks config"
+
+[extend]
+useDefault = true

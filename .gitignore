@@ -1,0 +1,7 @@
+/target/
+/.toolchain/
+/dist/
+/web/dist/
+/web/node_modules/
+*.swp
+.DS_Store

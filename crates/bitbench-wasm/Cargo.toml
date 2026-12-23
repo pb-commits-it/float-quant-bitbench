@@ -1,0 +1,15 @@
+[package]
+name = "bitbench-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-allocator wasm32-unknown-unknown C-ABI exports for float-quant-bitbench"
+
+[lib]
+name = "bitbench_wasm"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+bitbench-core = { path = "../bitbench-core" }
