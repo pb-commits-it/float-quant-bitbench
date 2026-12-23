@@ -57,6 +57,15 @@ rawQ4k[16 + 127] = 0xf0;
 new Uint8Array(ex.memory.buffer, ex.bitbench_in_buf_ptr(), 144).set(rawQ4k);
 const q4k = readJson(ex.bitbench_q4k_inspect(144));
 
+const dot256 = [
+  { fmt: "e4m3", id: 4 },
+  { fmt: "e5m2", id: 5 },
+].map(({ fmt, id }) => ({
+  fmt,
+  seed: 42,
+  ...readJson(ex.bitbench_fp8_dot256(id, 42)),
+}));
+
 const payload = {
   scalars,
   q4k: {
@@ -70,7 +79,8 @@ const payload = {
       w255: q4k.weights[255],
     },
   },
+  dot256,
 };
 
 fs.writeFileSync(outPath, JSON.stringify(payload, null, 2) + "\n");
-console.log(`capture_wasm_oracle: wrote ${scalars.length} scalar vectors + Q4_K to ${outPath}`);
+console.log(`capture_wasm_oracle: wrote ${scalars.length} scalar vectors + Q4_K + ${dot256.length} FP8 dot256 reports to ${outPath}`);

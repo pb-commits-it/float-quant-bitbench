@@ -164,6 +164,169 @@ def decode_q4k_weights(raw: bytes) -> list[float]:
     return out
 
 
+MASK64 = (1 << 64) - 1
+
+
+def _splitmix64(z: int) -> int:
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
+    return (z ^ (z >> 31)) & MASK64
+
+
+def round_ieee_fraction(fmt: str, fx: Fraction, saturate: bool = False) -> Fraction | None:
+    if fx == 0:
+        return Fraction(0)
+    eb, mb, bias, has_inf = SPECS[fmt]
+    neg = fx < 0
+    ax = -fx if neg else fx
+    num, den = ax.numerator, ax.denominator
+    e = num.bit_length() - den.bit_length()
+    if (num << (-e) if e < 0 else num) < (den << e if e > 0 else den):
+        e -= 1
+    e_min = 1 - bias
+    e_max = ((1 << eb) - 1 - bias) if not has_inf else ((1 << eb) - 2 - bias)
+    q_exp = max(e, e_min) - mb
+    scaled = ax * (Fraction(1 << (-q_exp), 1) if q_exp < 0 else Fraction(1, 1 << q_exp))
+    q = scaled.numerator // scaled.denominator
+    rem = scaled - q
+    if rem > Fraction(1, 2) or (rem == Fraction(1, 2) and (q & 1) == 1):
+        q += 1
+    mag = Fraction(q, 1) * (Fraction(1, 1 << (-q_exp)) if q_exp < 0 else Fraction(1 << q_exp, 1))
+    max_mant = ((1 << mb) - 2) if not has_inf else ((1 << mb) - 1)
+    max_finite = Fraction((1 << mb) | max_mant, 1) * (
+        Fraction(1 << (e_max - mb), 1) if e_max >= mb else Fraction(1, 1 << (mb - e_max))
+    )
+    if mag > max_finite:
+        if saturate:
+            mag = max_finite
+        else:
+            return None
+    return -mag if neg else mag
+
+
+def oracle_fp8_dot256(fmt: str, seed: int) -> dict[str, object]:
+    require(fmt in ("e4m3", "e5m2"), f"unsupported dot256 format: {fmt}")
+    st = (seed ^ 0xA0761D6478BD642F) & MASK64
+    a_vals: list[Fraction] = []
+    b_vals: list[Fraction] = []
+    for i in range(256):
+        st = (st + 0x9E3779B97F4A7C15) & MASK64
+        z1 = _splitmix64(st)
+        st = (st + 0x9E3779B97F4A7C15) & MASK64
+        z2 = _splitmix64(st)
+        if i == 0:
+            va, vb = 16.0, 16.0
+        elif i == 255:
+            va, vb = -16.0, 16.0
+        else:
+            va = ((z1 >> 40) / 16777216.0 - 0.35) * 3.0
+            vb = ((z2 >> 40) / 16777216.0 - 0.35) * 3.0
+        qa = round_ieee_fraction(fmt, Fraction(va), saturate=True)
+        qb = round_ieee_fraction(fmt, Fraction(vb), saturate=True)
+        require(qa is not None and qb is not None, f"dot256 input encoding failed at {i}")
+        a_vals.append(qa)
+        b_vals.append(qb)
+
+    exact = Fraction(0)
+    fp8_acc: Fraction | None = Fraction(0)
+    fp16_acc: Fraction | None = Fraction(0)
+    fp32_acc: Fraction | None = Fraction(0)
+
+    run_val = Fraction(0)
+    run_after = 0
+    run_len = 0
+    run_max_prod = Fraction(0)
+
+    best_val = Fraction(0)
+    best_after = 0
+    best_len = 0
+    best_max_prod = Fraction(0)
+    best_cancel = Fraction(0)
+
+    for i in range(256):
+        prod = a_vals[i] * b_vals[i]
+        exact += prod
+        pq8 = round_ieee_fraction(fmt, prod, saturate=False)
+        nxt8 = None if (fp8_acc is None or pq8 is None) else round_ieee_fraction(fmt, fp8_acc + pq8, saturate=False)
+        if fp8_acc is not None and fp8_acc != 0 and nxt8 == fp8_acc and pq8 is not None:
+            if run_len == 0:
+                run_val = fp8_acc
+                run_after = i
+                run_len = 1
+                run_max_prod = abs(pq8)
+            else:
+                run_len += 1
+                if abs(pq8) > run_max_prod:
+                    run_max_prod = abs(pq8)
+        else:
+            if run_len > best_len:
+                best_val = run_val
+                best_after = run_after
+                best_len = run_len
+                best_max_prod = run_max_prod
+                best_cancel = pq8 if pq8 is not None else Fraction(0)
+            run_len = 0
+        fp8_acc = nxt8
+
+        pq16 = round_ieee_fraction("fp16", prod, saturate=False)
+        fp16_acc = None if (fp16_acc is None or pq16 is None) else round_ieee_fraction("fp16", fp16_acc + pq16, saturate=False)
+        pq32 = round_ieee_fraction("fp32", prod, saturate=False)
+        fp32_acc = None if (fp32_acc is None or pq32 is None) else round_ieee_fraction("fp32", fp32_acc + pq32, saturate=False)
+
+    if run_len > best_len:
+        best_val = run_val
+        best_after = run_after
+        best_len = run_len
+        best_max_prod = run_max_prod
+        best_cancel = Fraction(0)
+
+    stall_ulp = 0.0
+    stall_min_step = 0.0
+    if best_len > 0:
+        # Find exact bit pattern of best_val in fmt and compute neighbor spacing via oracle_neighbors
+        stall_bits = None
+        for b in range(256):
+            _, f_val, _ = decode_any(fmt, b)
+            if f_val == best_val:
+                stall_bits = b
+                break
+        require(stall_bits is not None, f"could not locate stall value {best_val} in {fmt}")
+        p_bits, n_bits = oracle_neighbors(fmt, stall_bits)
+        neg = best_val < 0
+        ulp_nb = p_bits if neg else n_bits
+        if ulp_nb is None:
+            ulp_nb = n_bits if neg else p_bits
+        require(ulp_nb is not None, f"no neighbor for stall value in {fmt}")
+        _, ulp_frac, _ = decode_any(fmt, ulp_nb)
+        require(ulp_frac is not None, "non-finite ULP neighbor")
+        stall_ulp = float(abs(ulp_frac - best_val))
+        half_steps: list[float] = []
+        for nb in (p_bits, n_bits):
+            if nb is not None:
+                _, nf, _ = decode_any(fmt, nb)
+                if nf is not None:
+                    half_steps.append(float(abs(nf - best_val) / 2))
+        stall_min_step = min(half_steps) if half_steps else 0.0
+
+    require(fp8_acc is not None and fp16_acc is not None and fp32_acc is not None, f"{fmt} dot256 became non-finite")
+    return {
+        "exact": float(exact),
+        "fp8_acc": float(fp8_acc),
+        "fp16_acc": float(fp16_acc),
+        "fp32_acc": float(fp32_acc),
+        "fp8_abs_err": float(abs(fp8_acc - exact)),
+        "fp16_abs_err": float(abs(fp16_acc - exact)),
+        "fp32_abs_err": float(abs(fp32_acc - exact)),
+        "fp8_stall_value": float(best_val),
+        "fp8_stall_after_terms": best_after,
+        "fp8_stall_ulp": stall_ulp,
+        "fp8_stall_min_step": stall_min_step,
+        "fp8_swamped_terms": best_len,
+        "fp8_max_swamped_prod": float(best_max_prod),
+        "fp8_cancel_term": float(best_cancel),
+    }
+
+
 def verify_capture(capture_path: str) -> None:
     # Verify IEEE 754 0.1 + 0.2 raw bits directly via Python struct
     sum_bits = struct.unpack("<Q", struct.pack("<d", 0.1 + 0.2))[0]
@@ -224,7 +387,62 @@ def verify_capture(capture_path: str) -> None:
         got = float(q4k["sample"][key])
         require(math.isclose(got, exp_w[idx], rel_tol=1e-6, abs_tol=1e-6), f"Q4_K {key}: {got} != {exp_w[idx]}")
 
-    print(f"verify_ui_oracle.py: PASS ({len(scalars)} scalars + independent neighbors + pinned vectors + 144 B Q4_K verified)")
+    dot_cases = data.get("dot256")
+    require(isinstance(dot_cases, list) and len(dot_cases) >= 2, "missing dot256 captures (expected e4m3 and e5m2)")
+    seen_dot_fmts: set[str] = set()
+    for item in dot_cases:
+        fmt = item["fmt"]
+        seed = int(item.get("seed", 42))
+        exp = oracle_fp8_dot256(fmt, seed)
+        seen_dot_fmts.add(fmt)
+        for k in (
+            "exact",
+            "fp8_acc",
+            "fp16_acc",
+            "fp32_acc",
+            "fp8_abs_err",
+            "fp16_abs_err",
+            "fp32_abs_err",
+            "fp8_stall_value",
+            "fp8_stall_ulp",
+            "fp8_stall_min_step",
+            "fp8_max_swamped_prod",
+            "fp8_cancel_term",
+        ):
+            require(k in item and item[k] is not None, f"dot256 {fmt}: missing field {k}")
+            require(
+                math.isclose(float(item[k]), float(exp[k]), rel_tol=1e-12, abs_tol=1e-12),
+                f"dot256 {fmt} {k}: {item[k]} != {exp[k]}",
+            )
+        for k in ("fp8_stall_after_terms", "fp8_swamped_terms"):
+            require(k in item and int(item[k]) == int(exp[k]), f"dot256 {fmt} {k}: {item.get(k)} != {exp[k]}")
+        # Verify the exact root cause for seed=42: accumulator stalls at 256 after 1 term and cancels to 0
+        if seed == 42:
+            require(float(exp["fp8_acc"]) == 0.0, f"dot256 {fmt}: expected fp8_acc == 0.0")
+            require(float(exp["fp8_stall_value"]) == 256.0, f"dot256 {fmt}: expected stall at 256.0")
+            require(int(exp["fp8_stall_after_terms"]) == 1, f"dot256 {fmt}: expected stall after 1 term")
+            require(int(exp["fp8_swamped_terms"]) == 254, f"dot256 {fmt}: expected 254 swamped terms")
+        # If scraped from live DOM, verify the plain-language UI readout matches the oracle
+        if "summaryText" in item or "diagnosisText" in item:
+            summary_txt = str(item.get("summaryText", ""))
+            diag_txt = str(item.get("diagnosisText", ""))
+            require("FP8 acc=0" in summary_txt, f"dot256 {fmt} UI summary missing 'FP8 acc=0': {summary_txt!r}")
+            ulp_str = f"{int(exp['fp8_stall_ulp'])}"
+            min_step_str = f"{int(exp['fp8_stall_min_step'])}"
+            expected_prefix = (
+                f"FP8 accumulator stalls at 256 after 1 term because ULP(256)={ulp_str} "
+                f"swamps 254 terms"
+            )
+            require(expected_prefix in diag_txt, f"dot256 {fmt} UI diagnosis mismatch: {diag_txt!r}")
+            require(
+                f"< {min_step_str})" in diag_txt and "cancels to 0" in diag_txt,
+                f"dot256 {fmt} UI diagnosis missing threshold/cancellation: {diag_txt!r}",
+            )
+    require({"e4m3", "e5m2"}.issubset(seen_dot_fmts), f"dot256 must verify both e4m3 and e5m2, got {seen_dot_fmts}")
+
+    print(
+        f"verify_ui_oracle.py: PASS ({len(scalars)} scalars + independent neighbors + pinned vectors + 144 B Q4_K + {len(dot_cases)} FP8 dot256 stall diagnoses verified)"
+    )
 
 
 if __name__ == "__main__":

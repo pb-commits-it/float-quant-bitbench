@@ -1,4 +1,7 @@
-use crate::{decode_scalar_dyadic, encode_scalar_f64, Dyadic, EncodeOpts, RoundMode, ScalarFormat};
+use crate::{
+    decode_scalar, decode_scalar_dyadic, encode_scalar_f64, Dyadic, EncodeOpts, RoundMode,
+    ScalarFormat,
+};
 
 fn abs_f64(x: f64) -> f64 {
     f64::from_bits(x.to_bits() & 0x7FFF_FFFF_FFFF_FFFF)
@@ -219,6 +222,11 @@ pub fn run_swamping_trace(fmt: ScalarFormat, terms: &[f64]) -> SwampTrace {
     }
 }
 
+fn decode_finite_f64(fmt: ScalarFormat, bits: u64) -> Option<f64> {
+    let (_, dy) = decode_scalar_dyadic(fmt, bits);
+    dy.map(|d| d.to_f64())
+}
+
 /// Summary and 16-checkpoint drift curve of a 256-way `FP8` dot product.
 #[derive(Clone, Copy, Debug)]
 pub struct Dot256Report {
@@ -232,6 +240,13 @@ pub struct Dot256Report {
     pub fp32_abs_err: f64,
     pub fp32_neumaier_abs_err: f64,
     pub exact_ok: bool,
+    pub fp8_stall_value: f64,
+    pub fp8_stall_after_terms: u32,
+    pub fp8_stall_ulp: f64,
+    pub fp8_stall_min_step: f64,
+    pub fp8_swamped_terms: u32,
+    pub fp8_max_swamped_prod: f64,
+    pub fp8_cancel_term: f64,
     pub checkpoints_fp8_err: [f64; 16],
     pub checkpoints_fp16_err: [f64; 16],
     pub checkpoints_fp32_err: [f64; 16],
@@ -286,6 +301,17 @@ pub fn run_fp8_dot256(fmt: ScalarFormat, a: &[u8; 256], b: &[u8; 256]) -> Dot256
     let mut cp16 = [0.0f64; 16];
     let mut cp32 = [0.0f64; 16];
 
+    let mut run_val = 0.0f64;
+    let mut run_after = 0u32;
+    let mut run_len = 0u32;
+    let mut run_max_prod = 0.0f64;
+
+    let mut best_val = 0.0f64;
+    let mut best_after = 0u32;
+    let mut best_len = 0u32;
+    let mut best_max_prod = 0.0f64;
+    let mut best_cancel = 0.0f64;
+
     for i in 0..256 {
         let (_, da) = decode_scalar_dyadic(fmt, u64::from(a[i]));
         let (_, db) = decode_scalar_dyadic(fmt, u64::from(b[i]));
@@ -304,7 +330,32 @@ pub fn run_fp8_dot256(fmt: ScalarFormat, a: &[u8; 256], b: &[u8; 256]) -> Dot256
                 f64::NAN
             }
         };
-        fp8_acc = quant_f64(fmt, fp8_acc + quant_f64(fmt, prod_f));
+        let pq8 = quant_f64(fmt, prod_f);
+        let next_fp8 = quant_f64(fmt, fp8_acc + pq8);
+        if fp8_acc.is_finite() && fp8_acc != 0.0 && next_fp8 == fp8_acc && pq8.is_finite() {
+            let ap = abs_f64(pq8);
+            if run_len == 0 {
+                run_val = fp8_acc;
+                run_after = i as u32;
+                run_len = 1;
+                run_max_prod = ap;
+            } else {
+                run_len += 1;
+                if ap > run_max_prod {
+                    run_max_prod = ap;
+                }
+            }
+        } else {
+            if run_len > best_len {
+                best_val = run_val;
+                best_after = run_after;
+                best_len = run_len;
+                best_max_prod = run_max_prod;
+                best_cancel = if pq8.is_finite() { pq8 } else { 0.0 };
+            }
+            run_len = 0;
+        }
+        fp8_acc = next_fp8;
         fp16_acc = quant_f64(
             ScalarFormat::Fp16,
             fp16_acc + quant_f64(ScalarFormat::Fp16, prod_f),
@@ -335,6 +386,44 @@ pub fn run_fp8_dot256(fmt: ScalarFormat, a: &[u8; 256], b: &[u8; 256]) -> Dot256
             cp32[slot] = abs_f64(fp32_acc - ex_v);
         }
     }
+    if run_len > best_len {
+        best_val = run_val;
+        best_after = run_after;
+        best_len = run_len;
+        best_max_prod = run_max_prod;
+        best_cancel = 0.0;
+    }
+
+    let (fp8_stall_ulp, fp8_stall_min_step) = if best_len > 0 {
+        let stall_bits = encode_scalar_f64(fmt, best_val, EncodeOpts::new(RoundMode::TiesToEven));
+        let stall_dec = decode_scalar(fmt, stall_bits);
+        let ulp = if stall_dec.ulp_distance_f64.is_finite() {
+            stall_dec.ulp_distance_f64
+        } else {
+            0.0
+        };
+        let mut min_step = f64::INFINITY;
+        if let Some(pb) = stall_dec.prev_ulp_bits {
+            if let Some(pv) = decode_finite_f64(fmt, pb) {
+                let half = abs_f64(best_val - pv) * 0.5;
+                if half < min_step {
+                    min_step = half;
+                }
+            }
+        }
+        if let Some(nb) = stall_dec.next_ulp_bits {
+            if let Some(nv) = decode_finite_f64(fmt, nb) {
+                let half = abs_f64(nv - best_val) * 0.5;
+                if half < min_step {
+                    min_step = half;
+                }
+            }
+        }
+        (ulp, if min_step.is_finite() { min_step } else { 0.0 })
+    } else {
+        (0.0, 0.0)
+    };
+
     let ex_v = exact.to_f64();
     let fp32_neumaier = quant_f64(ScalarFormat::Fp32, n_sum + n_c);
     Dot256Report {
@@ -348,6 +437,13 @@ pub fn run_fp8_dot256(fmt: ScalarFormat, a: &[u8; 256], b: &[u8; 256]) -> Dot256
         fp32_abs_err: abs_f64(fp32_acc - ex_v),
         fp32_neumaier_abs_err: abs_f64(fp32_neumaier - ex_v),
         exact_ok: exact.is_exact(),
+        fp8_stall_value: best_val,
+        fp8_stall_after_terms: best_after,
+        fp8_stall_ulp,
+        fp8_stall_min_step,
+        fp8_swamped_terms: best_len,
+        fp8_max_swamped_prod: best_max_prod,
+        fp8_cancel_term: best_cancel,
         checkpoints_fp8_err: cp8,
         checkpoints_fp16_err: cp16,
         checkpoints_fp32_err: cp32,

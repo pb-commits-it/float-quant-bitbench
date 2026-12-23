@@ -197,11 +197,11 @@ ${FONT_CSS}
   <text x="1050" y="570" class="mono" font-size="10.5" fill="${c.vermInk}" data-max-w="176">0.0 vs 1.0 (i128=1)</text>
 
   <rect x="686" y="594" width="536" height="72" fill="${c.vermSoft}" stroke="${c.verm}" stroke-width="1"/>
-  <text x="702" y="618" class="mono" font-size="11" font-weight="600" fill="${c.vermInk}" data-max-w="504">INDEPENDENT PYTHON FRACTIONS/DECIMAL UI ORACLE IN CI</text>
-  <text x="702" y="638" class="sans" font-size="11.5" fill="${c.ink}" data-max-w="504">Live browser DOM hex, exact decimals (incl. 1,076-ch 2^-1074), ULP,</text>
-  <text x="702" y="655" class="sans" font-size="11.5" fill="${c.ink}" data-max-w="504">E4M3 448/NaN, MXFP4 0xFF, and Q4_K weights checked from raw bits.</text>
+  <text x="702" y="618" class="mono" font-size="11" font-weight="600" fill="${c.vermInk}" data-max-w="504">INDEPENDENT PYTHON FRACTIONS/DECIMAL UI ORACLE</text>
+  <text x="702" y="638" class="sans" font-size="11.5" fill="${c.ink}" data-max-w="504">Live browser DOM hex, exact decimals (1,076-ch 2^-1074), ULP,</text>
+  <text x="702" y="655" class="sans" font-size="11.5" fill="${c.ink}" data-max-w="504">E4M3 448/NaN, MXFP4 0xFF, Q4_K, and FP8 dot stall verified.</text>
 
-  <text x="40" y="708" class="mono" font-size="10.5" fill="${c.ink3}" data-max-w="1200">Reproduce: ./scripts/verify.sh &amp;&amp; node tools/bench_wasm.mjs dist/bitbench.wasm (Rust 1.85.0 + Node + Python 3 + Chrome CDP)</text>
+  <text x="40" y="708" class="mono" font-size="10.5" fill="${c.ink3}" data-max-w="1200">Reproduce: ./scripts/verify.sh &amp;&amp; ./scripts/security.sh (Rust 1.85.0 + Node + Python 3 + Chrome CDP)</text>
 </svg>
 `;
 }

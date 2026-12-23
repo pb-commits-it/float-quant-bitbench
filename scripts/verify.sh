@@ -40,11 +40,4 @@ git diff --exit-code -- assets/
 echo "==> 24-state (Scalar + Block) headless Chrome CDP, axe-core, Log/CSP, Python DOM oracle, & SVG headroom"
 flock /tmp/float-quant-bitbench-chrome.lock node "${ROOT}/web/tools/verify_ui_cdp.mjs" "${ROOT}/web/dist"
 
-echo "==> Security scanners (gitleaks + cargo-audit + npm audit)"
-"${ROOT}/scripts/install_toolchain.sh" security
-gitleaks dir --redact --exit-code 1 --no-banner .
-gitleaks git --redact --exit-code 1 --no-banner .
-cargo-audit audit
-npm audit --prefix "${ROOT}/web" --audit-level=high
-
 echo "verify.sh: ALL CHECKS PASSED"

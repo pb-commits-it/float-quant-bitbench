@@ -27,7 +27,7 @@
 
   <line x1="20" y1="96" x2="1260" y2="96" stroke="#49566F" stroke-width="1"/>
   <text x="40" y="58" class="serif" font-size="31" fill="#E9E6DD" data-max-w="810">float-quant-bitbench · Bit-Level Numerical &amp; Block-Quant Instrument</text>
-  <text x="40" y="82" class="sans" font-size="12.5" fill="#C8CCD6" data-max-w="810">no_std Rust -&gt; wasm32-unknown-unknown (25.82 KiB) · 0 WASM imports · 0 external requests · exact [u8; 1152] decimals</text>
+  <text x="40" y="82" class="sans" font-size="12.5" fill="#C8CCD6" data-max-w="810">no_std Rust -&gt; wasm32-unknown-unknown (26.85 KiB) · 0 WASM imports · 0 external requests · exact [u8; 1152] decimals</text>
 
   <rect x="884" y="32" width="356" height="52" fill="#10224A" stroke="#49566F" stroke-width="1"/>
   <text x="900" y="54" class="mono" font-size="11.5" font-weight="600" fill="#E9E6DD" data-max-w="324">DWG FQ-01 · REV A · 2026-12-23</text>
@@ -59,8 +59,8 @@
   <rect x="672" y="138" width="276" height="148" fill="#10224A" stroke="#E9E6DD" stroke-width="1.2"/>
   <text x="688" y="162" class="mono" font-size="11" font-weight="600" fill="#8BB2FF" data-max-w="244">STAGE C · bitbench-wasm C-ABI</text>
   <text x="688" y="185" class="sans" font-size="12" fill="#E9E6DD" data-max-w="244">Static Buffers · 4 MiB Memory Cap</text>
-  <text x="688" y="206" class="mono" font-size="10.5" fill="#C8CCD6" data-max-w="244">raw .wasm: 26444 B (25.82 KiB)</text>
-  <text x="688" y="225" class="mono" font-size="10.5" fill="#C8CCD6" data-max-w="244">embedded JS: 34.65 KiB (16.34 gz)</text>
+  <text x="688" y="206" class="mono" font-size="10.5" fill="#C8CCD6" data-max-w="244">raw .wasm: 27493 B (26.85 KiB)</text>
+  <text x="688" y="225" class="mono" font-size="10.5" fill="#C8CCD6" data-max-w="244">embedded JS: 36.02 KiB (16.95 gz)</text>
   <text x="688" y="244" class="mono" font-size="10.5" fill="#C8CCD6" data-max-w="244">0 imports · RFC 8259 JSON writer</text>
   <text x="688" y="266" class="mono" font-size="10" fill="#A4AEC2" data-max-w="244">wasm32-only StaticBuf + compile_error</text>
 
@@ -103,8 +103,8 @@
 
   <line x1="56" y1="544" x2="624" y2="544" stroke="#49566F" stroke-width="1" stroke-dasharray="4 3"/>
   <text x="58" y="570" class="mono" font-size="11" font-weight="600" fill="#E9E6DD" data-max-w="564">Artifact Transfer Sizes (Budget &lt; 90 KiB raw WASM)</text>
-  <text x="58" y="596" class="mono" font-size="11" fill="#C8CCD6" data-max-w="564">Standalone .wasm: 26,444 B (25.82 KiB) · 12.31 KiB gz · 10.89 KiB br</text>
-  <text x="58" y="618" class="mono" font-size="11" fill="#C8CCD6" data-max-w="564">Embedded script: 35,480 B (34.65 KiB) · 16.34 KiB gz · 14.88 KiB br</text>
+  <text x="58" y="596" class="mono" font-size="11" fill="#C8CCD6" data-max-w="564">Standalone .wasm: 27,493 B (26.85 KiB) · 12.83 KiB gz · 11.38 KiB br</text>
+  <text x="58" y="618" class="mono" font-size="11" fill="#C8CCD6" data-max-w="564">Embedded script: 36,880 B (36.02 KiB) · 16.95 KiB gz · 15.47 KiB br</text>
   <text x="58" y="642" class="mono" font-size="11" fill="#A4AEC2" data-max-w="564">p95 latencies: cold 2.20 ms · dot256 0.26 ms · Q4_K 0.035 ms · sub64 0.052 ms</text>
   <text x="58" y="666" class="mono" font-size="10.5" fill="#A4AEC2" data-max-w="564">Hardware: AMD Ryzen 7 9700X (CPU only) · GPU: not measured</text>
 
@@ -146,9 +146,9 @@
   <text x="1050" y="570" class="mono" font-size="10.5" fill="#FF957E" data-max-w="176">0.0 vs 1.0 (i128=1)</text>
 
   <rect x="686" y="594" width="536" height="72" fill="#37263F" stroke="#EE5C40" stroke-width="1"/>
-  <text x="702" y="618" class="mono" font-size="11" font-weight="600" fill="#FF957E" data-max-w="504">INDEPENDENT PYTHON FRACTIONS/DECIMAL UI ORACLE IN CI</text>
-  <text x="702" y="638" class="sans" font-size="11.5" fill="#E9E6DD" data-max-w="504">Live browser DOM hex, exact decimals (incl. 1,076-ch 2^-1074), ULP,</text>
-  <text x="702" y="655" class="sans" font-size="11.5" fill="#E9E6DD" data-max-w="504">E4M3 448/NaN, MXFP4 0xFF, and Q4_K weights checked from raw bits.</text>
+  <text x="702" y="618" class="mono" font-size="11" font-weight="600" fill="#FF957E" data-max-w="504">INDEPENDENT PYTHON FRACTIONS/DECIMAL UI ORACLE</text>
+  <text x="702" y="638" class="sans" font-size="11.5" fill="#E9E6DD" data-max-w="504">Live browser DOM hex, exact decimals (1,076-ch 2^-1074), ULP,</text>
+  <text x="702" y="655" class="sans" font-size="11.5" fill="#E9E6DD" data-max-w="504">E4M3 448/NaN, MXFP4 0xFF, Q4_K, and FP8 dot stall verified.</text>
 
-  <text x="40" y="708" class="mono" font-size="10.5" fill="#A4AEC2" data-max-w="1200">Reproduce: ./scripts/verify.sh &amp;&amp; node tools/bench_wasm.mjs dist/bitbench.wasm (Rust 1.85.0 + Node + Python 3 + Chrome CDP)</text>
+  <text x="40" y="708" class="mono" font-size="10.5" fill="#A4AEC2" data-max-w="1200">Reproduce: ./scripts/verify.sh &amp;&amp; ./scripts/security.sh (Rust 1.85.0 + Node + Python 3 + Chrome CDP)</text>
 </svg>

@@ -125,12 +125,35 @@ fn swamping_1e8_plus_1_minus_1e8_and_fp8_dot256_drift() {
     assert!(acc.is_exact());
     assert_eq!(acc.to_f64(), 1.0);
 
-    // 256-way FP8 E4M3 dot-product drift: pure E4M3 saturates/drifts far worse than FP32/exact
+    // 256-way FP8 E4M3 and E5M2 dot-product drift: +256 early spike stalls accumulator at 256
+    // for all 254 middle terms, then -256 cancels to 0.0 so |err| == exact.
     let (a, b) = generate_fp8_dot_vectors(ScalarFormat::OcpE4M3, 42);
     let report = run_fp8_dot256(ScalarFormat::OcpE4M3, &a, &b);
     assert!(report.exact_ok);
+    assert_eq!(report.fp8_acc, 0.0);
+    assert_eq!(report.fp8_abs_err, report.exact);
+    assert_eq!(report.fp8_stall_value, 256.0);
+    assert_eq!(report.fp8_stall_after_terms, 1);
+    assert_eq!(report.fp8_stall_ulp, 32.0);
+    assert_eq!(report.fp8_stall_min_step, 8.0);
+    assert_eq!(report.fp8_swamped_terms, 254);
+    assert_eq!(report.fp8_max_swamped_prod, 3.25);
+    assert_eq!(report.fp8_cancel_term, -256.0);
     assert!(report.fp8_abs_err > report.fp32_abs_err);
     assert!(report.fp32_neumaier_abs_err <= report.fp32_abs_err + 1e-6);
+
+    let (a5, b5) = generate_fp8_dot_vectors(ScalarFormat::OcpE5M2, 42);
+    let r5 = run_fp8_dot256(ScalarFormat::OcpE5M2, &a5, &b5);
+    assert!(r5.exact_ok);
+    assert_eq!(r5.fp8_acc, 0.0);
+    assert_eq!(r5.fp8_abs_err, r5.exact);
+    assert_eq!(r5.fp8_stall_value, 256.0);
+    assert_eq!(r5.fp8_stall_after_terms, 1);
+    assert_eq!(r5.fp8_stall_ulp, 64.0);
+    assert_eq!(r5.fp8_stall_min_step, 16.0);
+    assert_eq!(r5.fp8_swamped_terms, 254);
+    assert_eq!(r5.fp8_max_swamped_prod, 3.5);
+    assert_eq!(r5.fp8_cancel_term, -256.0);
 }
 
 /// Independent verbatim reference port of `llama.cpp` `ggml-quants.c` `dequantize_row_q4_K`.

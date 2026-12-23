@@ -84,6 +84,13 @@ export interface Fp8Dot256Json {
   fp16_abs_err: number | null;
   fp32_abs_err: number | null;
   fp32_neumaier_abs_err: number | null;
+  fp8_stall_value: number | null;
+  fp8_stall_after_terms: number;
+  fp8_stall_ulp: number | null;
+  fp8_stall_min_step: number | null;
+  fp8_swamped_terms: number;
+  fp8_max_swamped_prod: number | null;
+  fp8_cancel_term: number | null;
   checkpoints_fp8_err: Array<number | null>;
   checkpoints_fp16_err: Array<number | null>;
   checkpoints_fp32_err: Array<number | null>;

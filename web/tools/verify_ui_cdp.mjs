@@ -197,7 +197,18 @@ try {
   await evalJson(`document.getElementById("mx-nan").click()`);
   assert.equal(await evalJson(`document.querySelectorAll("#mx-grid .mx-cell.nan").length`), 32);
 
-  fs.writeFileSync(ORACLE_OUT, JSON.stringify({ scalars, q4k }, null, 2) + "\n");
+  // Scrape live DOM 256-way FP8 dot summary + stall diagnosis for both E4M3 and E5M2
+  const dot256 = [];
+  for (const fmtId of ["4", "5"]) {
+    await evalJson(`document.querySelector('.dot-fmt-btn[data-fmt-id="${fmtId}"]').click()`);
+    await new Promise((r) => setTimeout(r, 30));
+    const entry = JSON.parse(await evalJson(`document.getElementById("dot-summary").dataset.dotJson || "{}"`));
+    entry.summaryText = await evalJson(`document.getElementById("dot-summary").textContent.trim()`);
+    entry.diagnosisText = await evalJson(`document.getElementById("dot-diagnosis").textContent.trim()`);
+    dot256.push(entry);
+  }
+
+  fs.writeFileSync(ORACLE_OUT, JSON.stringify({ scalars, q4k, dot256 }, null, 2) + "\n");
   execFileSync("python3", ["-I", ORACLE_PY, ORACLE_OUT], { stdio: "inherit" });
 
   // Verify embedded-WOFF2 SVG plates >= 8% text headroom

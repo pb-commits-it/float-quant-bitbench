@@ -261,6 +261,20 @@ pub fn write_fp8_dot256(w: &mut JsonWriter<'_>, fmt: ScalarFormat, seed: u32) {
     w.f64_val(r.fp32_abs_err);
     w.key("fp32_neumaier_abs_err", true);
     w.f64_val(r.fp32_neumaier_abs_err);
+    w.key("fp8_stall_value", true);
+    w.f64_val(r.fp8_stall_value);
+    w.key("fp8_stall_after_terms", true);
+    w.u64_val(u64::from(r.fp8_stall_after_terms));
+    w.key("fp8_stall_ulp", true);
+    w.f64_val(r.fp8_stall_ulp);
+    w.key("fp8_stall_min_step", true);
+    w.f64_val(r.fp8_stall_min_step);
+    w.key("fp8_swamped_terms", true);
+    w.u64_val(u64::from(r.fp8_swamped_terms));
+    w.key("fp8_max_swamped_prod", true);
+    w.f64_val(r.fp8_max_swamped_prod);
+    w.key("fp8_cancel_term", true);
+    w.f64_val(r.fp8_cancel_term);
     w.key("checkpoints_fp8_err", true);
     w.byte(b'[');
     for (i, &v) in r.checkpoints_fp8_err.iter().enumerate() {

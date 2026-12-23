@@ -97,7 +97,22 @@ assert.equal(swLast.exact, 1.0);
 
 const dot = readJson(ex.bitbench_fp8_dot256(4, 42));
 assert.equal(dot.exact_ok, true);
+assert.equal(dot.fp8_acc, 0.0);
+assert.equal(dot.fp8_stall_value, 256.0);
+assert.equal(dot.fp8_stall_after_terms, 1);
+assert.equal(dot.fp8_stall_ulp, 32.0);
+assert.equal(dot.fp8_stall_min_step, 8.0);
+assert.equal(dot.fp8_swamped_terms, 254);
+assert.equal(dot.fp8_cancel_term, -256.0);
 assert.ok(dot.fp8_abs_err > dot.fp32_abs_err);
+
+const dot5 = readJson(ex.bitbench_fp8_dot256(5, 42));
+assert.equal(dot5.exact_ok, true);
+assert.equal(dot5.fp8_acc, 0.0);
+assert.equal(dot5.fp8_stall_value, 256.0);
+assert.equal(dot5.fp8_stall_ulp, 64.0);
+assert.equal(dot5.fp8_stall_min_step, 16.0);
+assert.equal(dot5.fp8_swamped_terms, 254);
 
 // 7. Adversarial / out-of-bounds calls return negative error codes without trapping
 assert.ok(ex.bitbench_decode_scalar(99, 0, 0) < 0);

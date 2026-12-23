@@ -85,9 +85,40 @@ export class SwampingController {
       b.setAttribute("aria-pressed", String(Number(b.dataset.fmtId) === this.dotFmtId));
     });
     const dot: Fp8Dot256Json = this.wasm.fp8Dot256(this.dotFmtId, 42);
+    const fmtSlug = this.dotFmtId === 5 ? "e5m2" : "e4m3";
     const meta = document.getElementById("dot-summary");
+    const diag = document.getElementById("dot-diagnosis");
+    const summaryText = `Exact=${fmtNum(dot.exact, 4)} · FP8 acc=${fmtNum(dot.fp8_acc, 4)} (|err|=${fmtNum(dot.fp8_abs_err, 3)}) · FP16 |err|=${fmtNum(dot.fp16_abs_err, 4)} · FP32 |err|=${fmtNum(dot.fp32_abs_err, 5)}`;
+    let diagnosisText = "";
+    if (dot.fp8_acc === null || !Number.isFinite(dot.fp8_acc)) {
+      diagnosisText = `FP8 accumulator became non-finite (${fmtSlug.toUpperCase()} overflow/NaN).`;
+    } else if (dot.fp8_swamped_terms > 0) {
+      const termWord = dot.fp8_stall_after_terms === 1 ? "term" : "terms";
+      const cancelSuffix =
+        dot.fp8_cancel_term !== null && dot.fp8_cancel_term !== 0
+          ? dot.fp8_acc === 0
+            ? `, then final ${fmtNum(dot.fp8_cancel_term, 2)} cancels to 0`
+            : `, then ${fmtNum(dot.fp8_cancel_term, 2)} leaves ${fmtNum(dot.fp8_acc, 4)}`
+          : "";
+      diagnosisText =
+        `FP8 accumulator stalls at ${fmtNum(dot.fp8_stall_value, 2)} after ${dot.fp8_stall_after_terms} ${termWord} ` +
+        `because ULP(${fmtNum(dot.fp8_stall_value, 2)})=${fmtNum(dot.fp8_stall_ulp, 2)} swamps ` +
+        `${dot.fp8_swamped_terms} terms (max |prod|=${fmtNum(dot.fp8_max_swamped_prod, 2)} < ${fmtNum(dot.fp8_stall_min_step, 2)})${cancelSuffix}.`;
+    } else {
+      diagnosisText = `FP8 accumulator finishes at ${fmtNum(dot.fp8_acc, 4)} without stalling.`;
+    }
+    if (diag) {
+      diag.textContent = diagnosisText;
+    }
     if (meta) {
-      meta.textContent = `Exact=${fmtNum(dot.exact, 4)} · FP8 |err|=${fmtNum(dot.fp8_abs_err, 3)} · FP16 |err|=${fmtNum(dot.fp16_abs_err, 4)} · FP32 |err|=${fmtNum(dot.fp32_abs_err, 5)}`;
+      meta.textContent = summaryText;
+      meta.dataset.dotJson = JSON.stringify({
+        fmt: fmtSlug,
+        seed: 42,
+        ...dot,
+        summaryText,
+        diagnosisText,
+      });
     }
     const svg = document.getElementById("dot-svg") as unknown as SVGSVGElement | null;
     if (!svg) return;
