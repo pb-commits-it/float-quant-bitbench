@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Install pinned binaryen (SHA-256 verified)
         run: ./scripts/install_toolchain.sh wasm
       - name: Format, clippy, and tests
@@ -31,10 +33,17 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked --release
-      - name: Build <90 KiB WASM and run headless Node verification
+      - name: Build <90 KiB WASM and run headless + independent Python oracle checks
         run: |
           ./scripts/build_wasm.sh
           node tools/test_wasm_headless.mjs dist/bitbench.wasm
+          node tools/capture_wasm_oracle.mjs dist/bitbench.wasm dist/wasm-oracle-capture.json
+          python3 tools/verify_ui_oracle.py dist/wasm-oracle-capture.json
+      - name: Build offline web instrument and run URL-state tests
+        run: |
+          npm ci --include=dev --prefix web
+          npm run build --prefix web
+          node --test web/test/url_state.test.mjs
 
   security:
     runs-on: ubuntu-24.04
@@ -44,6 +53,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       - name: Install pinned security scanners
         run: ./scripts/install_toolchain.sh security
       - name: Run gitleaks secret scan
@@ -52,3 +64,5 @@ jobs:
           .toolchain/bin/gitleaks git --redact --exit-code 1 --no-banner .
       - name: Run cargo audit
         run: .toolchain/bin/cargo-audit audit
+      - name: Run npm dependency audit (all build & test packages)
+        run: npm audit --prefix web --audit-level=high

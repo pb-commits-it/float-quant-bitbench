@@ -24,13 +24,23 @@ echo "==> Build standalone WASM binary (<90 KiB)"
 "${ROOT}/scripts/install_toolchain.sh" wasm
 "${ROOT}/scripts/build_wasm.sh"
 
-echo "==> Headless Node.js WASM verification"
+echo "==> Headless Node.js WASM verification & independent Python oracle"
 node "${ROOT}/tools/test_wasm_headless.mjs" "${ROOT}/dist/bitbench.wasm"
+node "${ROOT}/tools/capture_wasm_oracle.mjs" "${ROOT}/dist/bitbench.wasm" "${ROOT}/dist/wasm-oracle-capture.json"
+python3 "${ROOT}/tools/verify_ui_oracle.py" "${ROOT}/dist/wasm-oracle-capture.json"
 
-echo "==> Security scanners (gitleaks + cargo-audit)"
+echo "==> Build offline web instrument & run URL-state unit tests"
+if [ ! -d "${ROOT}/web/node_modules/esbuild" ]; then
+  npm ci --include=dev --prefix "${ROOT}/web"
+fi
+npm run build --prefix "${ROOT}/web"
+node --test "${ROOT}/web/test/url_state.test.mjs"
+
+echo "==> Security scanners (gitleaks + cargo-audit + npm audit)"
 "${ROOT}/scripts/install_toolchain.sh" security
 gitleaks dir --redact --exit-code 1 --no-banner .
 gitleaks git --redact --exit-code 1 --no-banner .
 cargo-audit audit
+npm audit --prefix "${ROOT}/web" --audit-level=high
 
 echo "verify.sh: ALL CHECKS PASSED"
