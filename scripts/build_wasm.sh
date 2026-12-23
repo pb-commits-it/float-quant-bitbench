@@ -11,7 +11,8 @@ if command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.85\
   CARGO_TC="+1.85.0"
 fi
 
-cargo ${CARGO_TC} build -p bitbench-wasm --target wasm32-unknown-unknown --locked --release
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=--max-memory=4194304" \
+  cargo ${CARGO_TC} build -p bitbench-wasm --target wasm32-unknown-unknown --locked --release
 
 RAW_WASM="${ROOT}/target/wasm32-unknown-unknown/release/bitbench_wasm.wasm"
 mkdir -p "${ROOT}/dist"

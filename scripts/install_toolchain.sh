@@ -99,8 +99,12 @@ install_binaryen() {
   download_verified \
     "https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz" \
     "${BINARYEN_SHA}" "${tmp}/binaryen.tar.gz"
+  if tar -tzf "${tmp}/binaryen.tar.gz" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    echo "unsafe path detected in binaryen archive" >&2
+    return 1
+  fi
   mkdir -p "${tmp}/extracted"
-  tar -xzf "${tmp}/binaryen.tar.gz" -C "${tmp}/extracted" --strip-components=1
+  tar --no-same-owner -xzf "${tmp}/binaryen.tar.gz" -C "${tmp}/extracted" --strip-components=1
   bin_hash_matches "${tmp}/extracted/bin/wasm-opt" "${WASM_OPT_SHA}"
   rm -rf "${TC}/binaryen"
   mv "${tmp}/extracted" "${TC}/binaryen"

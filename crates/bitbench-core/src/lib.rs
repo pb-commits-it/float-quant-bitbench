@@ -206,7 +206,14 @@ pub fn encode_scalar_f64(fmt: ScalarFormat, v: f64, opts: EncodeOpts) -> u64 {
             }
         }
         ScalarFormat::OcpE5M2 => {
-            if is_inf {
+            if is_inf && opts.saturate {
+                let sign = if neg {
+                    fp8_mxfp4::OCP_E5M2_SPEC.sign_bit()
+                } else {
+                    0
+                };
+                sign | fp8_mxfp4::OCP_E5M2_SPEC.max_finite_mag()
+            } else if is_inf {
                 fp8_mxfp4::OCP_E5M2_SPEC.infinity(neg)
             } else {
                 fp8_mxfp4::OCP_E5M2_SPEC.canonical_nan(false)

@@ -158,7 +158,8 @@ impl<'a> JsonWriter<'a> {
         let mut sig = [0u8; 17];
         let mut slen = 0usize;
         let mut first_nz_pos: Option<usize> = None;
-        let mut round_up = false;
+        let mut guard_digit: Option<u8> = None;
+        let mut sticky_nz = false;
         let mut dpos = 0usize;
         for &c in body {
             if c == b'.' {
@@ -173,8 +174,10 @@ impl<'a> JsonWriter<'a> {
             } else if slen < 17 {
                 sig[slen] = c - b'0';
                 slen += 1;
-            } else {
-                round_up = c >= b'5';
+            } else if guard_digit.is_none() {
+                guard_digit = Some(c - b'0');
+            } else if c != b'0' {
+                sticky_nz = true;
                 break;
             }
             dpos += 1;
@@ -184,6 +187,11 @@ impl<'a> JsonWriter<'a> {
             return;
         };
         let mut exp10 = (dot_pos as i64) - (fnz as i64) - 1;
+        let round_up = match guard_digit {
+            Some(g) if g > 5 => true,
+            Some(5) => sticky_nz || (sig[slen - 1] & 1) != 0,
+            _ => false,
+        };
         if round_up {
             let mut carry = 1u8;
             for d in sig[..slen].iter_mut().rev() {
@@ -215,5 +223,76 @@ impl<'a> JsonWriter<'a> {
         }
         self.byte(b'e');
         self.i64_val(exp10);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JsonWriter;
+    use crate::serialize;
+    use bitbench_core::{decode_scalar, ScalarFormat};
+
+    fn format_f64(v: f64) -> String {
+        let mut buf = [0u8; 128];
+        let mut w = JsonWriter::new(&mut buf);
+        w.f64_val(v);
+        let n = w.finish().expect("fit in 128 B");
+        core::str::from_utf8(&buf[..n]).unwrap().to_string()
+    }
+
+    #[test]
+    fn json_f64_roundtrip_extremes_and_ties_to_even() {
+        let cases: [f64; 10] = [
+            0.0,
+            -0.1,
+            0.1 + 0.2,
+            1e20,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            -f64::from_bits(1),
+            f64::MAX,
+            -f64::MAX,
+            9.999_999_999_999_999e10,
+        ];
+        for v in cases {
+            let s = format_f64(v);
+            let parsed: f64 = s.parse().unwrap_or_else(|_| panic!("bad json num: {s}"));
+            assert_eq!(parsed, v, "f64 JSON round-trip mismatch for {v:?} -> {s}");
+        }
+        assert_eq!(format_f64(f64::NAN), "null");
+        assert_eq!(format_f64(f64::INFINITY), "null");
+        assert_eq!(format_f64(f64::NEG_INFINITY), "null");
+    }
+
+    #[test]
+    fn json_escaping_overflow_and_max_swamping_headroom() {
+        let mut buf = [0u8; 32];
+        let mut w = JsonWriter::new(&mut buf);
+        w.string("a\"b\\c\n\x01");
+        let n = w.finish().unwrap();
+        assert_eq!(&buf[..n], br#""a\"b\\c\n\u0001""#);
+
+        let mut tiny = [0u8; 4];
+        let mut w2 = JsonWriter::new(&mut tiny);
+        w2.raw("12345");
+        assert!(w2.finish().is_none());
+
+        // Verify worst-case 256-step swamping trace fits comfortably in 96 KiB OUT_CAP
+        let mut big = vec![0u8; 98304];
+        let mut w3 = JsonWriter::new(&mut big);
+        serialize::write_swamping_classic(&mut w3, ScalarFormat::Fp64, 1e100, 1e-100, 254);
+        let written = w3
+            .finish()
+            .expect("256-step worst-case trace must fit in 96 KiB");
+        assert!(written < 90_000, "unexpectedly tight JSON size: {written}");
+
+        let mut sbuf = [0u8; 4096];
+        let mut w4 = JsonWriter::new(&mut sbuf);
+        let dec = decode_scalar(ScalarFormat::Fp64, 1);
+        serialize::write_decoded_scalar(&mut w4, ScalarFormat::Fp64, &dec);
+        let sn = w4.finish().expect("2^-1074 scalar JSON fits");
+        assert!(core::str::from_utf8(&sbuf[..sn])
+            .unwrap()
+            .contains("\"exact_len\":1076"));
     }
 }

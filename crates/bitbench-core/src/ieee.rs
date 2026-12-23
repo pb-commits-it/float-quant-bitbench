@@ -163,12 +163,12 @@ pub fn encode_ieee(spec: IeeeSpec, d: Dyadic, opts: EncodeOpts) -> u64 {
         return sign;
     }
     let sig_bits = 128 - d.sig.leading_zeros();
-    let e_msb = d.exp2 + (sig_bits as i32) - 1;
+    let e_msb = d.exp2.saturating_add((sig_bits as i32) - 1);
     let min_norm_e = 1 - spec.bias;
 
     let (exp_field, mant_field) = if e_msb < min_norm_e {
         let target_lsb = min_norm_e - (spec.mant_bits as i32);
-        let shift = target_lsb - d.exp2;
+        let shift = target_lsb.saturating_sub(d.exp2);
         let q = if shift <= 0 {
             d.sig << ((-shift) as u32)
         } else {
@@ -186,19 +186,19 @@ pub fn encode_ieee(spec: IeeeSpec, d: Dyadic, opts: EncodeOpts) -> u64 {
             (1i32, 0u64)
         }
     } else {
-        let target_lsb = e_msb - (spec.mant_bits as i32);
-        let shift = target_lsb - d.exp2;
+        let target_lsb = e_msb.saturating_sub(spec.mant_bits as i32);
+        let shift = target_lsb.saturating_sub(d.exp2);
         let mut q = if shift <= 0 {
-            d.sig << ((-shift) as u32)
+            d.sig << ((-shift).min(127) as u32)
         } else {
             round_shift_right(d.neg, d.sig, shift as u32, opts.round_mode)
         };
         let mut e_unbiased = e_msb;
         if q == (1u128 << (spec.mant_bits + 1)) {
             q >>= 1;
-            e_unbiased += 1;
+            e_unbiased = e_unbiased.saturating_add(1);
         }
-        let exp_f = e_unbiased + spec.bias;
+        let exp_f = e_unbiased.saturating_add(spec.bias);
         let mant_f = (q as u64) & ((1u64 << spec.mant_bits) - 1);
         let overflow = exp_f > spec.max_finite_exp
             || (exp_f == spec.max_finite_exp && mant_f > spec.max_finite_mant);

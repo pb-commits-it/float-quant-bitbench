@@ -95,16 +95,23 @@ pub fn decode_mxfp4_scalar(raw_bits: u64) -> (ValueClass, Option<Dyadic>) {
         );
     }
     let scale_exp = i32::from(scale) - 127;
-    let (cls, elem) = decode_e2m1(e2m1);
+    let (elem_cls, elem) = decode_e2m1(e2m1);
     if elem.sig == 0 {
-        (cls, Some(Dyadic::zero(elem.neg)))
+        (elem_cls, Some(Dyadic::zero(elem.neg)))
     } else {
+        // Only the minimum shared scale (scale == 0, 2^-127) with subnormal E2M1 (0.5)
+        // yields a globally subnormal MXFP4 magnitude (2^-128).
+        let cls = if scale == 0 && elem_cls == ValueClass::Subnormal {
+            ValueClass::Subnormal
+        } else {
+            ValueClass::Normal
+        };
         (
             cls,
             Some(Dyadic {
                 neg: elem.neg,
                 sig: elem.sig,
-                exp2: elem.exp2 + scale_exp,
+                exp2: elem.exp2.saturating_add(scale_exp),
             }),
         )
     }
@@ -118,15 +125,15 @@ pub fn encode_e2m1_with_scale(d: Dyadic, scale_e8m0: u8, opts: EncodeOpts) -> u8
     }
     let scale_exp = i32::from(scale_e8m0) - 127;
     // Unscaled value is `d.sig * 2^(d.exp2 - scale_exp)`.
-    let unscaled_exp = d.exp2 - scale_exp;
+    let unscaled_exp = d.exp2.saturating_sub(scale_exp);
     let sig_bits = 128 - d.sig.leading_zeros();
-    let e_msb = unscaled_exp + (sig_bits as i32) - 1;
+    let e_msb = unscaled_exp.saturating_add((sig_bits as i32) - 1);
 
     if e_msb < 0 {
         // Subnormal zone: quantum is 2^-1 (0.5).
-        let shift = -1 - unscaled_exp;
+        let shift = (-1i32).saturating_sub(unscaled_exp);
         let q = if shift <= 0 {
-            d.sig << ((-shift) as u32)
+            d.sig << ((-shift).min(127) as u32)
         } else {
             round_shift_right(d.neg, d.sig, shift as u32, opts.round_mode)
         };
@@ -139,19 +146,19 @@ pub fn encode_e2m1_with_scale(d: Dyadic, scale_e8m0: u8, opts: EncodeOpts) -> u8
         }
     }
     // Normal zone: target_lsb = e_msb - 1
-    let target_lsb = e_msb - 1;
-    let shift = target_lsb - unscaled_exp;
+    let target_lsb = e_msb.saturating_sub(1);
+    let shift = target_lsb.saturating_sub(unscaled_exp);
     let mut q = if shift <= 0 {
-        d.sig << ((-shift) as u32)
+        d.sig << ((-shift).min(127) as u32)
     } else {
         round_shift_right(d.neg, d.sig, shift as u32, opts.round_mode)
     };
     let mut e_unbiased = e_msb;
     if q == 4 {
         q >>= 1;
-        e_unbiased += 1;
+        e_unbiased = e_unbiased.saturating_add(1);
     }
-    let exp_f = e_unbiased + 1;
+    let exp_f = e_unbiased.saturating_add(1);
     let mant_f = (q as u8) & 1;
     if exp_f > 3 {
         // E2M1 has no Inf/NaN; clamp to max magnitude +/-6.0 (0b0111).
@@ -168,10 +175,10 @@ pub fn encode_mxfp4_scalar(d: Dyadic, opts: EncodeOpts) -> u64 {
         return (0x7Fu64 << 4) | sign;
     }
     let sig_bits = 128 - d.sig.leading_zeros();
-    let e_msb = d.exp2 + (sig_bits as i32) - 1;
+    let e_msb = d.exp2.saturating_add((sig_bits as i32) - 1);
     // Choose E8M0 scale so `|d| / 2^(scale-127)` lands near `[2.0, 4.0)` (exp_field = 2),
     // keeping max dynamic range `[2^-128, 6 * 2^127]`.
-    let ideal_scale_exp = (e_msb - 2).clamp(-127, 127);
+    let ideal_scale_exp = e_msb.saturating_sub(2).clamp(-127, 127);
     let scale_e8m0 = (ideal_scale_exp + 127) as u8;
     let e2m1 = encode_e2m1_with_scale(d, scale_e8m0, opts);
     (u64::from(scale_e8m0) << 4) | u64::from(e2m1)

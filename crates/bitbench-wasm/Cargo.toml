@@ -9,7 +9,7 @@ description = "Zero-allocator wasm32-unknown-unknown C-ABI exports for float-qua
 
 [lib]
 name = "bitbench_wasm"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
 path = "src/lib.rs"
 
 [dependencies]

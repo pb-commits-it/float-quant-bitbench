@@ -65,11 +65,11 @@ impl ExactAccumulator {
         }
         let tz = d.sig.trailing_zeros();
         let mut m = d.sig >> tz;
-        let mut e = d.exp2 + (tz as i32);
+        let mut e = d.exp2.saturating_add(tz as i32);
         if m >= (1u128 << 126) {
             let s = (128 - m.leading_zeros()).saturating_sub(126);
             m >>= s;
-            e += s as i32;
+            e = e.saturating_add(s as i32);
             self.exact = false;
         }
         let signed_m = if d.neg { -(m as i128) } else { m as i128 };
@@ -81,11 +81,11 @@ impl ExactAccumulator {
         }
         let stz = self.val.trailing_zeros();
         self.val >>= stz;
-        self.exp2 += stz as i32;
+        self.exp2 = self.exp2.saturating_add(stz as i32);
 
         let min_e = self.exp2.min(e);
-        let sh_a = (self.exp2 - min_e) as u32;
-        let sh_b = (e - min_e) as u32;
+        let sh_a = self.exp2.saturating_sub(min_e) as u32;
+        let sh_b = e.saturating_sub(min_e) as u32;
         if let (Some(a), Some(b)) = (
             checked_shl_i128(self.val, sh_a),
             checked_shl_i128(signed_m, sh_b),
@@ -99,14 +99,14 @@ impl ExactAccumulator {
         // Fallback if dynamic range exceeds 126 bits: preserve top precision without panic.
         self.exact = false;
         let max_e = self.exp2.max(e);
-        let a = self.val >> ((max_e - self.exp2).min(127) as u32);
-        let b = signed_m >> ((max_e - e).min(127) as u32);
+        let a = self.val >> (max_e.saturating_sub(self.exp2).min(127) as u32);
+        let b = signed_m >> (max_e.saturating_sub(e).min(127) as u32);
         if let Some(sum) = a.checked_add(b) {
             self.val = sum;
             self.exp2 = max_e;
         } else {
             self.val = (a >> 1) + (b >> 1);
-            self.exp2 = max_e + 1;
+            self.exp2 = max_e.saturating_add(1);
         }
     }
 

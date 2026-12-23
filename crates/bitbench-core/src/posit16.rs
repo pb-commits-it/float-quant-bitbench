@@ -87,24 +87,16 @@ pub fn encode_posit16(d: Dyadic, opts: EncodeOpts) -> u64 {
         return 0x0000;
     }
     let sig_bits = 128 - d.sig.leading_zeros();
-    let e_msb = d.exp2 + (sig_bits as i32) - 1;
+    let e_msb = d.exp2.saturating_add((sig_bits as i32) - 1);
 
-    // Clamping outside `[minpos = 2^-28, maxpos = 2^28]`.
+    // Posit Standard 2022: nonzero finite reals saturate to `[minpos = 2^-28, maxpos = 2^28]`
+    // and never underflow to 0 or overflow to NaR.
     if e_msb >= 28 {
         let mag = 0x7FFFu16;
         let out = if d.neg { mag.wrapping_neg() } else { mag };
         return u64::from(out);
     }
     if e_msb < -28 {
-        let use_minpos = match opts.round_mode {
-            RoundMode::TiesToEven | RoundMode::TiesAwayFromZero => true,
-            RoundMode::TowardZero => opts.saturate,
-            RoundMode::TowardPosInf => !d.neg,
-            RoundMode::TowardNegInf => d.neg,
-        };
-        if !use_minpos {
-            return 0x0000;
-        }
         let mag = 0x0001u16;
         let out = if d.neg { mag.wrapping_neg() } else { mag };
         return u64::from(out);
@@ -130,10 +122,10 @@ pub fn encode_posit16(d: Dyadic, opts: EncodeOpts) -> u64 {
         base + u16::from(inc)
     } else {
         let frac_bits = rem_bits - 1;
-        let target_lsb = e_msb - (frac_bits as i32);
-        let shift = target_lsb - d.exp2;
+        let target_lsb = e_msb.saturating_sub(frac_bits as i32);
+        let shift = target_lsb.saturating_sub(d.exp2);
         let (frac_unrounded, guard, sticky) = if shift <= 0 {
-            let q = d.sig << ((-shift) as u32);
+            let q = d.sig << ((-shift).min(127) as u32);
             ((q as u16) & ((1u16 << frac_bits) - 1), false, false)
         } else {
             let s = shift as u32;

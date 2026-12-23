@@ -16,8 +16,13 @@ const inst = await WebAssembly.instantiate(mod, {});
 const ex = inst.exports;
 assert.equal(ex.bitbench_abi_version(), 1);
 
-// Verify 4 MiB linear memory cap DoS guard
-assert.throws(() => ex.memory.grow(100), RangeError, "memory.grow beyond 4 MiB cap must throw RangeError");
+// Verify exact 4 MiB (64-page) linear memory cap DoS guard
+const curPages = ex.memory.buffer.byteLength / 65536;
+assert.ok(curPages > 0 && curPages <= 64, `unexpected initial pages=${curPages}`);
+const prevPages = ex.memory.grow(64 - curPages);
+assert.equal(prevPages, curPages, "grow up to exact 64-page (4 MiB) cap must succeed");
+assert.equal(ex.memory.buffer.byteLength, 64 * 65536);
+assert.throws(() => ex.memory.grow(1), RangeError, "memory.grow past 64 pages (4 MiB) must throw RangeError");
 
 const dec = new TextDecoder("utf-8");
 function readJson(rc) {

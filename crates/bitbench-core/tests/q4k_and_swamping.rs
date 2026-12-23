@@ -5,7 +5,10 @@ use bitbench_core::gguf_q4k::{
 use bitbench_core::swamping::{
     generate_fp8_dot_vectors, run_fp8_dot256, run_swamping_trace, ExactAccumulator,
 };
-use bitbench_core::{Dyadic, EncodeOpts, RoundMode, ScalarFormat};
+use bitbench_core::{
+    decode_scalar, encode_scalar_dyadic, encode_scalar_f64, Dyadic, EncodeOpts, RoundMode,
+    ScalarFormat, ValueClass,
+};
 
 #[test]
 fn q4k_golden_ggml_quants_byte_vector_and_subtraction_sign() {
@@ -128,4 +131,216 @@ fn swamping_1e8_plus_1_minus_1e8_and_fp8_dot256_drift() {
     assert!(report.exact_ok);
     assert!(report.fp8_abs_err > report.fp32_abs_err);
     assert!(report.fp32_neumaier_abs_err <= report.fp32_abs_err + 1e-6);
+}
+
+/// Independent verbatim reference port of `llama.cpp` `ggml-quants.c` `dequantize_row_q4_K`.
+fn ref_dequantize_q4k(raw: &[u8; 144]) -> [f32; 256] {
+    fn half_to_f32(h: u16) -> f32 {
+        let s = ((h >> 15) & 1) as u32;
+        let e = ((h >> 10) & 0x1F) as i32;
+        let f = (h & 0x3FF) as u32;
+        if e == 0 {
+            let v = (f as f32) * 2.0_f32.powi(-24);
+            if s != 0 {
+                -v
+            } else {
+                v
+            }
+        } else if e == 31 {
+            if f == 0 {
+                if s != 0 {
+                    f32::NEG_INFINITY
+                } else {
+                    f32::INFINITY
+                }
+            } else {
+                f32::NAN
+            }
+        } else {
+            let v = (1.0 + (f as f32) / 1024.0) * 2.0_f32.powi(e - 15);
+            if s != 0 {
+                -v
+            } else {
+                v
+            }
+        }
+    }
+    let d = half_to_f32(u16::from_le_bytes([raw[0], raw[1]]));
+    let min = half_to_f32(u16::from_le_bytes([raw[2], raw[3]]));
+    let sc = &raw[4..16];
+    let q = &raw[16..144];
+    let mut y = [0.0f32; 256];
+    let mut is = 0usize;
+    let mut q_idx = 0usize;
+    let mut y_idx = 0usize;
+    for _ in 0..4 {
+        let (sc1, m1) = if is < 4 {
+            (sc[is] & 63, sc[is + 4] & 63)
+        } else {
+            (
+                (sc[is + 4] & 0xF) | ((sc[is - 4] >> 6) << 4),
+                (sc[is + 4] >> 4) | ((sc[is] >> 6) << 4),
+            )
+        };
+        let (sc2, m2) = if is + 1 < 4 {
+            (sc[is + 1] & 63, sc[is + 5] & 63)
+        } else {
+            (
+                (sc[is + 5] & 0xF) | ((sc[is - 3] >> 6) << 4),
+                (sc[is + 5] >> 4) | ((sc[is + 1] >> 6) << 4),
+            )
+        };
+        let d1 = d * (sc1 as f32);
+        let min1 = min * (m1 as f32);
+        let d2 = d * (sc2 as f32);
+        let min2 = min * (m2 as f32);
+        for l in 0..32 {
+            y[y_idx] = d1 * ((q[q_idx + l] & 0xF) as f32) - min1;
+            y_idx += 1;
+        }
+        for l in 0..32 {
+            y[y_idx] = d2 * ((q[q_idx + l] >> 4) as f32) - min2;
+            y_idx += 1;
+        }
+        q_idx += 32;
+        is += 2;
+    }
+    y
+}
+
+#[test]
+fn regressions_q4k_overflow_inf_and_scalar_edge_cases() {
+    // Regression: dense 144-byte Q4_K block matches independent verbatim ggml-quants.c port across all 256 weights
+    let mut raw = [0u8; 144];
+    raw[0..2].copy_from_slice(&0x3666u16.to_le_bytes()); // d ~= 0.4
+    raw[2..4].copy_from_slice(&0x3200u16.to_le_bytes()); // dmin = 0.1875
+    raw[4..16].copy_from_slice(&[
+        0xD7, 0x92, 0x6B, 0xFE, 0x4C, 0xA1, 0x7E, 0xC3, 0x5A, 0xE4, 0x19, 0x8F,
+    ]);
+    for (i, slot) in raw[16..144].iter_mut().enumerate() {
+        *slot = ((i * 37 + 13) & 0xFF) as u8;
+    }
+    let expected = ref_dequantize_q4k(&raw);
+    let mut got = [0.0f32; 256];
+    BlockQ4K::from_bytes(&raw).dequantize_f32(&mut got);
+    for i in 0..256 {
+        assert_eq!(
+            got[i].to_bits(),
+            expected[i].to_bits(),
+            "Q4_K weight {i} mismatch vs reference"
+        );
+    }
+
+    // Regression: extreme f32::MAX / -f32::MAX in one sub-block never poisons outputs to NaN
+    let mut extreme = [0.5f32; 256];
+    extreme[0] = f32::MAX;
+    extreme[1] = -f32::MAX;
+    let blk_ext = BlockQ4K::quantize_f32(&extreme);
+    let mut dq_ext = [0.0f32; 256];
+    blk_ext.dequantize_f32(&mut dq_ext);
+    for (i, &w) in dq_ext.iter().enumerate() {
+        assert!(
+            w.is_finite(),
+            "weight {i} became non-finite ({w}) on extreme f32 span"
+        );
+    }
+
+    // Regression: +Inf weight quantizes to top of range (q=15), NaN maps to 0
+    let mut inf_w = [1.0f32; 256];
+    inf_w[0] = -2.0;
+    inf_w[1] = 4.0;
+    inf_w[2] = f32::INFINITY;
+    inf_w[3] = f32::NAN;
+    let blk_inf = BlockQ4K::quantize_f32(&inf_w);
+    assert_eq!(blk_inf.qs[2] & 0x0F, 15, "+Inf must saturate to q=15");
+    assert_eq!(blk_inf.qs[3] & 0x0F, 0, "NaN must map to q=0");
+
+    // Regression: OCP E5M2 SATFINITE clamps +/-Inf to +/-57344.0 (0x7B / 0xFB)
+    let sat = EncodeOpts {
+        round_mode: RoundMode::TiesToEven,
+        ftz: false,
+        saturate: true,
+    };
+    assert_eq!(
+        encode_scalar_f64(ScalarFormat::OcpE5M2, f64::INFINITY, sat),
+        0x7B
+    );
+    assert_eq!(
+        encode_scalar_f64(ScalarFormat::OcpE5M2, f64::NEG_INFINITY, sat),
+        0xFB
+    );
+
+    // Regression: Posit16 nonzero < minpos never underflows to 0 under any rounding mode
+    let tiny = Dyadic {
+        neg: false,
+        sig: 1,
+        exp2: -40,
+    };
+    let tiny_neg = Dyadic {
+        neg: true,
+        sig: 1,
+        exp2: -40,
+    };
+    for rm in [
+        RoundMode::TiesToEven,
+        RoundMode::TowardZero,
+        RoundMode::TowardNegInf,
+        RoundMode::TowardPosInf,
+        RoundMode::TiesAwayFromZero,
+    ] {
+        assert_eq!(
+            encode_scalar_dyadic(ScalarFormat::Posit16Es1, tiny, EncodeOpts::new(rm)),
+            0x0001
+        );
+        assert_eq!(
+            encode_scalar_dyadic(ScalarFormat::Posit16Es1, tiny_neg, EncodeOpts::new(rm)),
+            0xFFFF
+        );
+    }
+
+    // Regression: MXFP4 scaled category reports Normal for 0.5 * 2^127 and Subnormal only at scale=0
+    assert_eq!(
+        decode_scalar(ScalarFormat::OcpMxFp4, 0xFE1).category,
+        ValueClass::Normal
+    );
+    assert_eq!(
+        decode_scalar(ScalarFormat::OcpMxFp4, 0x001).category,
+        ValueClass::Subnormal
+    );
+
+    // Regression: synthetic extreme Dyadic exponents do not panic or wrap in debug/release
+    let huge = Dyadic {
+        neg: false,
+        sig: 3,
+        exp2: i32::MAX - 1,
+    };
+    let tiny_exp = Dyadic {
+        neg: false,
+        sig: 3,
+        exp2: i32::MIN + 1,
+    };
+    let _ = encode_scalar_dyadic(
+        ScalarFormat::Fp64,
+        huge,
+        EncodeOpts::new(RoundMode::TiesToEven),
+    );
+    let _ = encode_scalar_dyadic(
+        ScalarFormat::Fp64,
+        tiny_exp,
+        EncodeOpts::new(RoundMode::TiesToEven),
+    );
+    let _ = encode_scalar_dyadic(
+        ScalarFormat::Posit16Es1,
+        huge,
+        EncodeOpts::new(RoundMode::TiesToEven),
+    );
+    let _ = encode_scalar_dyadic(
+        ScalarFormat::OcpMxFp4,
+        huge,
+        EncodeOpts::new(RoundMode::TiesToEven),
+    );
+    let mut acc = ExactAccumulator::new();
+    acc.add_dyadic(huge);
+    acc.add_dyadic(tiny_exp);
+    assert!(!acc.is_exact());
 }

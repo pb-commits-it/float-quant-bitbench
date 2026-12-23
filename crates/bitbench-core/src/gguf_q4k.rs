@@ -64,15 +64,15 @@ fn fp16_to_f32(bits: u16) -> f32 {
     }
 }
 
-fn f32_to_fp16(v: f32) -> u16 {
-    if !v.is_finite() {
-        return crate::encode_scalar_f64(
-            crate::ScalarFormat::Fp16,
-            f64::from(v),
-            EncodeOpts::new(RoundMode::TiesToEven),
-        ) as u16;
+fn f64_to_fp16_sat(v: f64) -> u16 {
+    if v.is_nan() {
+        return 0;
     }
-    let Some(d) = Dyadic::from_f64(f64::from(v)) else {
+    if v.is_infinite() {
+        // Saturate infinite super-block scales to +/-65504.0 (0x7BFF / 0xFBFF)
+        return if v.is_sign_negative() { 0xFBFF } else { 0x7BFF };
+    }
+    let Some(d) = Dyadic::from_f64(v) else {
         return 0;
     };
     encode_ieee(
@@ -86,10 +86,10 @@ fn f32_to_fp16(v: f32) -> u16 {
     ) as u16
 }
 
-fn round_clamp_u8(v: f32, max_val: u8) -> u8 {
-    if !v.is_finite() || v <= 0.0 {
+fn round_clamp_u8_f64(v: f64, max_val: u8) -> u8 {
+    if v.is_nan() || v <= 0.0 {
         0
-    } else if v >= f32::from(max_val) {
+    } else if v >= f64::from(max_val) {
         max_val
     } else {
         (v + 0.5) as u8
@@ -163,18 +163,22 @@ impl BlockQ4K {
     }
 
     /// Quantizes 256 `f32` weights into a 144-byte GGUF `BlockQ4K` super-block.
+    /// Computes ranges in `f64` and saturates FP16 scales so extreme `f32` spans stay finite.
     pub fn quantize_f32(weights: &[f32; 256]) -> Self {
-        let mut raw_sc = [0.0f32; 8];
-        let mut raw_min = [0.0f32; 8];
-        let mut max_sc = 0.0f32;
-        let mut max_min = 0.0f32;
+        let mut raw_sc = [0.0f64; 8];
+        let mut raw_min = [0.0f64; 8];
+        let mut max_sc = 0.0f64;
+        let mut max_min = 0.0f64;
         for sb in 0..8 {
             let base = sb * 32;
-            let mut min_v = 0.0f32;
-            let mut max_v = 0.0f32;
+            let mut min_v = 0.0f64;
+            let mut max_v = 0.0f64;
             for l in 0..32 {
                 let w = weights[base + l];
-                let wf = if w.is_finite() { w } else { 0.0 };
+                if !w.is_finite() {
+                    continue;
+                }
+                let wf = f64::from(w);
                 if wf < min_v {
                     min_v = wf;
                 }
@@ -193,21 +197,21 @@ impl BlockQ4K {
                 max_min = mn;
             }
         }
-        let d_bits = f32_to_fp16(max_sc / 63.0);
-        let dmin_bits = f32_to_fp16(max_min / 63.0);
-        let d_f = fp16_to_f32(d_bits);
-        let dmin_f = fp16_to_f32(dmin_bits);
+        let d_bits = f64_to_fp16_sat(max_sc / 63.0);
+        let dmin_bits = f64_to_fp16_sat(max_min / 63.0);
+        let d_f = f64::from(fp16_to_f32(d_bits));
+        let dmin_f = f64::from(fp16_to_f32(dmin_bits));
 
         let mut sc_q = [0u8; 8];
         let mut m_q = [0u8; 8];
         for sb in 0..8 {
             sc_q[sb] = if d_f > 0.0 {
-                round_clamp_u8(raw_sc[sb] / d_f, 63)
+                round_clamp_u8_f64(raw_sc[sb] / d_f, 63)
             } else {
                 0
             };
             m_q[sb] = if dmin_f > 0.0 {
-                round_clamp_u8(raw_min[sb] / dmin_f, 63)
+                round_clamp_u8_f64(raw_min[sb] / dmin_f, 63)
             } else {
                 0
             };
@@ -218,20 +222,28 @@ impl BlockQ4K {
             let is = 2 * g;
             let q_off = 32 * g;
             let w_off = 64 * g;
-            let d1 = d_f * f32::from(sc_q[is]);
-            let min1 = dmin_f * f32::from(m_q[is]);
-            let d2 = d_f * f32::from(sc_q[is + 1]);
-            let min2 = dmin_f * f32::from(m_q[is + 1]);
+            let d1 = d_f * f64::from(sc_q[is]);
+            let min1 = dmin_f * f64::from(m_q[is]);
+            let d2 = d_f * f64::from(sc_q[is + 1]);
+            let min2 = dmin_f * f64::from(m_q[is + 1]);
             for l in 0..32 {
-                let w1 = weights[w_off + l];
-                let w2 = weights[w_off + 32 + l];
-                let q1 = if d1 > 0.0 {
-                    round_clamp_u8((w1 + min1) / d1, 15)
+                let w1 = f64::from(weights[w_off + l]);
+                let w2 = f64::from(weights[w_off + 32 + l]);
+                let q1 = if w1.is_nan() {
+                    0
+                } else if d1 > 0.0 {
+                    round_clamp_u8_f64((w1 + min1) / d1, 15)
+                } else if w1.is_infinite() && !w1.is_sign_negative() {
+                    15
                 } else {
                     0
                 };
-                let q2 = if d2 > 0.0 {
-                    round_clamp_u8((w2 + min2) / d2, 15)
+                let q2 = if w2.is_nan() {
+                    0
+                } else if d2 > 0.0 {
+                    round_clamp_u8_f64((w2 + min2) / d2, 15)
+                } else if w2.is_infinite() && !w2.is_sign_negative() {
+                    15
                 } else {
                     0
                 };

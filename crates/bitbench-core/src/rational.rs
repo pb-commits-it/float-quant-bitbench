@@ -101,8 +101,8 @@ impl Dyadic {
         }
         let a_lz = self.sig.leading_zeros();
         let b_lz = other.sig.leading_zeros();
-        let a_msb = self.exp2 + (127 - a_lz as i32);
-        let b_msb = other.exp2 + (127 - b_lz as i32);
+        let a_msb = self.exp2.saturating_add(127 - a_lz as i32);
+        let b_msb = other.exp2.saturating_add(127 - b_lz as i32);
         let mag_ord = match a_msb.cmp(&b_msb) {
             Ordering::Equal => (self.sig << a_lz).cmp(&(other.sig << b_lz)),
             ord => ord,
@@ -222,7 +222,7 @@ impl ExactDecimal {
         }
         let tz = d.sig.trailing_zeros();
         let m = d.sig >> tz;
-        let e = d.exp2 + (tz as i32);
+        let e = d.exp2.saturating_add(tz as i32);
         if !(-1074..=1024).contains(&e) {
             return Self::from_ascii("out-of-range");
         }
