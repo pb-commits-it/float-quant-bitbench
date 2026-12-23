@@ -1,6 +1,6 @@
 use core::cmp::Ordering;
 
-use crate::rational::{should_round_up, Dyadic, EncodeOpts, RoundMode};
+use crate::rational::{should_round_up, Dyadic, EncodeOpts};
 use crate::ValueClass;
 
 /// Decoded variable-length field layout of a 16-bit `Posit16 (es=1)` word.
