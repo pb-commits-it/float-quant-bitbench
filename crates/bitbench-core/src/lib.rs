@@ -3,10 +3,14 @@
 //! `#![no_std]` bit-level floating-point and AI block-quantization codec.
 
 pub mod fp8_mxfp4;
+pub mod gguf_q4k;
 pub mod ieee;
 pub mod posit16;
 pub mod rational;
+pub mod swamping;
 
+pub use fp8_mxfp4::MxFp4Block;
+pub use gguf_q4k::BlockQ4K;
 pub use posit16::{posit16_layout, Posit16Layout};
 pub use rational::{Dyadic, EncodeOpts, ExactDecimal, RoundMode};
 

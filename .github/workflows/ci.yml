@@ -21,13 +21,20 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install pinned binaryen (SHA-256 verified)
+        run: ./scripts/install_toolchain.sh wasm
       - name: Format, clippy, and tests
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked --release
-      - name: Build wasm32-unknown-unknown
-        run: cargo build -p bitbench-wasm --target wasm32-unknown-unknown --locked --release
+      - name: Build <90 KiB WASM and run headless Node verification
+        run: |
+          ./scripts/build_wasm.sh
+          node tools/test_wasm_headless.mjs dist/bitbench.wasm
 
   security:
     runs-on: ubuntu-24.04

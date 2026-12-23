@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-export PATH="${ROOT}/.toolchain/bin:${HOME}/.cargo/bin:${PATH}"
+export PATH="${ROOT}/.toolchain/bin:${HOME}/.cargo/bin:${HOME}/.local/bin:${PATH}"
 
 CARGO_TC=""
 if command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.85\.0'; then
@@ -20,8 +20,12 @@ cargo ${CARGO_TC} clippy --workspace --all-targets --locked -- -D warnings
 echo "==> Rust workspace tests (${CARGO_TC:-default})"
 cargo ${CARGO_TC} test --workspace --locked --release
 
-echo "==> Check wasm32-unknown-unknown target compilation (${CARGO_TC:-default})"
-cargo ${CARGO_TC} build -p bitbench-wasm --target wasm32-unknown-unknown --locked --release
+echo "==> Build standalone WASM binary (<90 KiB)"
+"${ROOT}/scripts/install_toolchain.sh" wasm
+"${ROOT}/scripts/build_wasm.sh"
+
+echo "==> Headless Node.js WASM verification"
+node "${ROOT}/tools/test_wasm_headless.mjs" "${ROOT}/dist/bitbench.wasm"
 
 echo "==> Security scanners (gitleaks + cargo-audit)"
 "${ROOT}/scripts/install_toolchain.sh" security
