@@ -113,16 +113,16 @@ export function renderBitGrid(
     btn.dataset.bitIndex = String(i);
     btn.tabIndex = i === activeFocus ? 0 : -1;
     btn.setAttribute("aria-pressed", String(val === 1));
-    btn.setAttribute(
-      "aria-label",
-      `Bit ${i}, ${roleLabel}, value ${val}${drift ? ", anomalous bit" : ""}`
-    );
 
+    const srPrefix = document.createElement("span");
+    srPrefix.className = "sr-only";
+    srPrefix.textContent = `Bit ${i} (${roleLabel}${drift ? ", anomalous" : ""}): `;
     const valSpan = document.createElement("span");
     valSpan.textContent = String(val);
     const idxSmall = document.createElement("small");
+    idxSmall.setAttribute("aria-hidden", "true");
     idxSmall.textContent = String(i);
-    btn.append(valSpan, idxSmall);
+    btn.append(srPrefix, valSpan, idxSmall);
 
     btn.addEventListener("click", () => cb.onToggleBit(i));
     btn.addEventListener("keydown", (ev) => {

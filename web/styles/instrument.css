@@ -17,7 +17,7 @@ h3 { font-family: var(--sans); font-weight: 600; font-size: 14px; margin: 0 0 6p
 }
 .btn:hover, .preset-btn:hover, .fmt-btn:hover, .rm-btn:hover, .step-btn:hover, .q4k-seg-btn:hover { background: var(--paper-lo); }
 .btn:disabled, .step-btn:disabled { opacity: 0.48; cursor: not-allowed; }
-.btn-primary, .preset-btn[aria-pressed="true"], .fmt-btn[aria-pressed="true"], .rm-btn[aria-pressed="true"], .q4k-seg-btn[aria-pressed="true"], .mode-btn[aria-selected="true"] {
+.btn-primary, .btn[aria-pressed="true"], .preset-btn[aria-pressed="true"], .fmt-btn[aria-pressed="true"], .rm-btn[aria-pressed="true"], .q4k-seg-btn[aria-pressed="true"], .mode-btn[aria-selected="true"] {
   background: var(--ink); color: var(--paper); border-color: var(--ink);
 }
 .btn-primary:hover { opacity: 0.9; }

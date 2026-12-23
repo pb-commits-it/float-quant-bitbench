@@ -29,12 +29,16 @@ node "${ROOT}/tools/test_wasm_headless.mjs" "${ROOT}/dist/bitbench.wasm"
 node "${ROOT}/tools/capture_wasm_oracle.mjs" "${ROOT}/dist/bitbench.wasm" "${ROOT}/dist/wasm-oracle-capture.json"
 python3 "${ROOT}/tools/verify_ui_oracle.py" "${ROOT}/dist/wasm-oracle-capture.json"
 
-echo "==> Build offline web instrument & run URL-state unit tests"
+echo "==> Build offline web instrument, URL-state tests, and Atlas SVG plates"
 if [ ! -d "${ROOT}/web/node_modules/esbuild" ]; then
   npm ci --include=dev --prefix "${ROOT}/web"
 fi
 npm run build --prefix "${ROOT}/web"
 node --test "${ROOT}/web/test/url_state.test.mjs"
+node "${ROOT}/tools/generate_plates.mjs"
+
+echo "==> 12-state headless Chrome CDP, axe-core, Python DOM oracle, and SVG headroom check"
+flock /tmp/float-quant-bitbench-chrome.lock node "${ROOT}/web/tools/verify_ui_cdp.mjs" "${ROOT}/web/dist"
 
 echo "==> Security scanners (gitleaks + cargo-audit + npm audit)"
 "${ROOT}/scripts/install_toolchain.sh" security
